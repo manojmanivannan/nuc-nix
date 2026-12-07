@@ -49,6 +49,10 @@ Do not run it under `sudo` on the Mac. It is unnecessary and `sudo`'s
 `nixos-rebuild-ng` 27 or newer on the Mac; an older client takes
 `--use-remote-sudo` instead.
 
+`just` is not installed by default. Without it, run
+`nix run nixpkgs#just -- deploy`, or install it once with
+`nix profile add nixpkgs#just`.
+
 ## Check before deploying
 
 Evaluate the whole system without building or touching the host:
