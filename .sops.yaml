@@ -1,0 +1,19 @@
+# Who may decrypt secrets.
+#
+#   admin   - the workstation key at ~/.config/sops/age/keys.txt (back it up;
+#             without it the secrets can only be read by the host itself)
+#   nuc121  - derived from the host's /etc/ssh/ssh_host_ed25519_key
+#
+# Re-derive the host recipient with:
+#   ssh manoj@nuc121 'cat /etc/ssh/ssh_host_ed25519_key.pub' \
+#     | nix run nixpkgs#ssh-to-age
+keys:
+  - &admin age1uwyv42uwlpn7jxewa8n3dg9026fcm0p0690sw8wkr9x84hucaecqq86l8v
+  - &nuc121 age1075px8upf73zgatr3rxeqa9ym6mzr5tyreuytwu4qufl0mj4f4ysmf55wp
+
+creation_rules:
+  - path_regex: secrets/[^/]+\.ya?ml$
+    key_groups:
+      - age:
+          - *admin
+          - *nuc121

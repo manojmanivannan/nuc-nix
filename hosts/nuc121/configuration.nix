@@ -8,9 +8,12 @@
   imports =
     [ # Include the results of the hardware scan.
       ./hardware-configuration.nix
+      # sops-nix: encrypted secrets decrypted at activation.
+      ../../modules/secrets.nix
     ];
 
-  # Use the GRUB 2 boot loader.
+  # Use the GRUB 2 boot loader. The machine boots legacy BIOS (no
+  # /sys/firmware/efi), so GRUB owns the whole disk.
   boot.loader.grub.enable = true;
   boot.loader.grub.device = "/dev/nvme0n1";
   boot.loader.grub.useOSProber = true;
@@ -25,10 +28,17 @@
   # Enable networking
   networking.networkmanager.enable = true;
 
+  # Key-only remote access. `manoj` is the only account that may log in, and
+  # only with the key below; the password in sops is a console/sudo fallback.
   services.openssh = {
     enable = true;
     settings = {
-      PasswordAuthentication = true;
+      PasswordAuthentication = false;
+      KbdInteractiveAuthentication = false;
+      PermitEmptyPasswords = false;
+      PermitRootLogin = "no";
+      AllowUsers = [ "manoj" ];
+      X11Forwarding = false;
     };
   };
 
@@ -62,10 +72,24 @@
     description = "manoj";
     extraGroups = [ "networkmanager" "wheel" ];
     packages = with pkgs; [];
+    # Managed by sops-nix; see modules/secrets.nix.
+    hashedPasswordFile = config.sops.secrets."manoj-password".path;
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKe4ST8GjQ3h/6WYzu19+Mi1sXFmIEOqPedQ4oRriI6b manojm18@live.in"
     ];
   };
+
+  # Fail at evaluation time rather than at the login prompt.
+  assertions = [
+    {
+      assertion = config.users.users.manoj.openssh.authorizedKeys.keys != [ ];
+      message = "manoj needs at least one authorized SSH key: password auth is disabled.";
+    }
+    {
+      assertion = config.users.users.manoj.hashedPasswordFile != null;
+      message = "manoj needs a hashedPasswordFile so console login still works.";
+    }
+  ];
 
   # Allow unfree packages
   nixpkgs.config.allowUnfree = true;
