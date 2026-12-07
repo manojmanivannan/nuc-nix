@@ -2,8 +2,9 @@
   description = "NixOS configurations for the homelab mini PCs";
 
   inputs = {
-    # Same release line the hosts run. Bump deliberately with `nix flake update`.
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # 26.05 is deprecated and stops receiving security updates after 2026-12-31.
+    # Bump deliberately with `nix flake update` and deploy on its own.
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   };
 
   outputs = { nixpkgs, ... }: {
