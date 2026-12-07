@@ -6,6 +6,9 @@ NixOS configurations for the homelab mini PCs, deployed over SSH from this Mac.
 | -------- | ---------------- | ----------------------- |
 | `nuc121` | `192.168.1.121`  | `.#nuc121`              |
 
+The host runs NixOS 26.11 (Zokor). The flake follows the `nixos-26.11`
+branch; see [Release line](#release-line).
+
 ```
 hosts/
   nuc121/
@@ -53,12 +56,31 @@ nixos-rebuild build --flake .#nuc121 --build-host manoj@nuc121
 ## Updating nixpkgs
 
 ```bash
-nix flake update          # both inputs
+nix flake update          # every input
 nix flake update nixpkgs  # just nixpkgs
 ```
 
 Then deploy as usual. The flake pins nixpkgs in `flake.lock`; hosts do not
 track channels.
+
+### Release line
+
+The flake follows `nixos-26.11`. The previous 26.05 line was deprecated when
+26.11 shipped on 2026-12-03 and stops receiving security updates after
+2026-12-31.
+
+To move to the next release, change `nixpkgs.url` in `flake.nix`, run
+`nix flake update nixpkgs`, and deploy on its own so a failure is easy to
+attribute. Keep `system.stateVersion` at `26.05`: it gates data migrations
+and does not follow the nixpkgs branch.
+
+A deploy activates the new configuration but does not change the running
+kernel. After a kernel bump, reboot and confirm:
+
+```bash
+ssh manoj@nuc121 uname -r                                   # running
+ssh manoj@nuc121 'readlink -f /run/current-system/kernel'   # latest
+```
 
 ## Notes
 
