@@ -14,9 +14,12 @@
 
   # Use the GRUB 2 boot loader. The machine boots legacy BIOS (no
   # /sys/firmware/efi), so GRUB owns the whole disk.
-  boot.loader.grub.enable = true;
-  boot.loader.grub.device = "/dev/nvme0n1";
-  boot.loader.grub.useOSProber = true;
+  boot.loader.grub = {
+    enable = true;
+    device = "/dev/nvme0n1";
+    # Keep the last 10 generations bootable; the default is 100.
+    configurationLimit = 10;
+  };
 
   networking.hostName = "nuc121"; # Define your hostname.
   # networking.wireless.enable = true;  # Enables wireless support via wpa_supplicant.
@@ -100,8 +103,27 @@
   nix.settings = {
     trusted-users = [ "root" "manoj" ];
     experimental-features = [ "nix-command" "flakes" ];
+    # Hard-link identical files between store paths; reclaims space cheaply.
+    auto-optimise-store = true;
   };
   security.sudo.wheelNeedsPassword = false;
+
+  # --- housekeeping -------------------------------------------------------
+  # 232 GB of disk: keep two weeks of store, drop the rest weekly.
+  nix.gc = {
+    automatic = true;
+    dates = "weekly";
+    options = "--delete-older-than 14d";
+  };
+
+  # Kaby Lake firmware thermal management.
+  services.thermald.enable = true;
+  # Firmware updates through fwupd/LVFS.
+  services.fwupd.enable = true;
+  # SMART monitoring; alerts go to the journal (and root's mail if ever set up).
+  services.smartd.enable = true;
+  # Bound the journal so it cannot creep toward the disk limit.
+  services.journald.settings.Journal.SystemMaxUse = "500M";
 
   # Publish hostname and addresses over mDNS so `nuc121.local` resolves.
   services.avahi = {
