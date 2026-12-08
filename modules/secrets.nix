@@ -17,5 +17,12 @@
     # Written before users are created, so the login password exists on the
     # very first activation that introduces this secret.
     secrets."manoj-password".neededForUsers = true;
+
+    # Toy demo: served at GET / by the toy-api container (modules/toy-api.nix).
+    secrets."toy-api-key" = {
+      mode = "0400";
+      # Restart the container when the secret value changes.
+      restartUnits = [ "toy-api.service" ];
+    };
   };
 }

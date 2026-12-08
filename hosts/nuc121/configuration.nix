@@ -10,6 +10,8 @@
       ./hardware-configuration.nix
       # sops-nix: encrypted secrets decrypted at activation.
       ../../modules/secrets.nix
+      # Toy demo: Nix-built FastAPI container with a sops-mounted secret.
+      ../../modules/toy-api.nix
     ];
 
   # Use the GRUB 2 boot loader. The machine boots legacy BIOS (no
