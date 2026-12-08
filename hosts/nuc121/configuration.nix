@@ -79,6 +79,7 @@
     hashedPasswordFile = config.sops.secrets."manoj-password".path;
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKe4ST8GjQ3h/6WYzu19+Mi1sXFmIEOqPedQ4oRriI6b manojm18@live.in"
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAp+uh38+8oXBDOM8j5pzTAh7nLAUVyudz28aK20iTz/ manoj@linux-machine"
     ];
   };
 
