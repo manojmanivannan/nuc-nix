@@ -20,7 +20,11 @@
 
     # ISS tracker: mapbox token read at render time by the iss-tracker
     # container through the MAPBOX_TOKEN env var (modules/iss-tracker.nix).
+    # The image runs as UID 10001 (see the Dockerfile in the app repo), so the
+    # file is owned by that UID; otherwise the read-only bind mount would be
+    # unreadable inside the container.
     secrets."mapbox-token" = {
+      uid = 10001;
       mode = "0400";
       # Restart the container when the secret value changes. The docker
       # backend prefixes the container name: the unit is docker-iss-tracker.

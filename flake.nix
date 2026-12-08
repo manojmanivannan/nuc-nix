@@ -10,21 +10,12 @@
     # host's SSH host key, so nothing readable by the host lives in git.
     sops-nix.url = "github:Mic92/sops-nix";
     sops-nix.inputs.nixpkgs.follows = "nixpkgs";
-
-    # Live ISS tracker (Streamlit dashboard), built into the iss-tracker
-    # container by modules/iss-tracker-image.nix.
-    liveisstracker = {
-      url = "github:manojmanivannan/liveisstracker-streamlit";
-      # The upstream repo is not a flake; take it as a plain source tree.
-      flake = false;
-    };
   };
 
-  outputs = { nixpkgs, sops-nix, liveisstracker, ... }: {
+  outputs = { nixpkgs, sops-nix, ... }: {
     nixosConfigurations = {
       nuc121 = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
-        specialArgs = { inherit liveisstracker; };
         modules = [
           ./hosts/nuc121/configuration.nix
           sops-nix.nixosModules.sops

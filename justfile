@@ -6,10 +6,16 @@
 # `--use-remote-sudo` instead.
 
 host := "manoj@nuc121"
+image := "ghcr.io/manojmanivannan/liveisstracker-streamlit:latest"
 
-# Build and activate on the host
+# Build and activate on the host, then pull the newest tracker image
 deploy:
     nixos-rebuild switch --flake .#nuc121 --build-host {{host}} --target-host {{host}} --elevate=sudo
+    {{just_executable()}} refresh
+
+# Pull the latest tracker image and restart the container (no rebuild)
+refresh:
+    ssh {{host}} 'sudo docker pull {{image}} && sudo systemctl restart docker-iss-tracker'
 
 # Evaluate the whole system without building anything
 check:
