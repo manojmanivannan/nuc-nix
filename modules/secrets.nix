@@ -18,11 +18,13 @@
     # very first activation that introduces this secret.
     secrets."manoj-password".neededForUsers = true;
 
-    # Toy demo: served at GET / by the toy-api container (modules/toy-api.nix).
-    secrets."toy-api-key" = {
+    # ISS tracker: mapbox token read at render time by the iss-tracker
+    # container through the MAPBOX_TOKEN env var (modules/iss-tracker.nix).
+    secrets."mapbox-token" = {
       mode = "0400";
-      # Restart the container when the secret value changes.
-      restartUnits = [ "toy-api.service" ];
+      # Restart the container when the secret value changes. The docker
+      # backend prefixes the container name: the unit is docker-iss-tracker.
+      restartUnits = [ "docker-iss-tracker.service" ];
     };
   };
 }

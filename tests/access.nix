@@ -1,5 +1,5 @@
-# Eval-only checks for the remote-access surface of nuc121. No Linux builder
-# and no booted host is involved, so this runs from the Mac:
+# Eval-only checks for the remote-access surface of nuc121. Nothing is built
+# and no booted host is involved, so this runs on the workstation:
 #
 #   nix eval --impure --json --expr 'import ./tests/access.nix {}'
 #

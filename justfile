@@ -1,8 +1,9 @@
 # nuc121 operations. `just --list` shows these with their comments.
 #
-# Deploys build and activate on the host: macOS cannot build Linux and the
-# host already has the 26.11 store. `--elevate=sudo` needs nixos-rebuild-ng
-# >= 27; an older client takes `--use-remote-sudo` instead.
+# Deploys build and activate on the host: the NUC already holds the 26.11
+# store, so `--build-host` is faster than building on the workstation.
+# `--elevate=sudo` needs nixos-rebuild-ng >= 27; an older client takes
+# `--use-remote-sudo` instead.
 
 host := "manoj@nuc121"
 
@@ -22,6 +23,6 @@ test:
 update:
     nix flake update
 
-# Edit the encrypted secrets (needs an admin key from .sops.yaml)
+# Edit the encrypted secrets (sops comes from nixpkgs; admin key in .sops.yaml)
 secrets:
-    sops secrets/nuc121.yaml
+    nix run nixpkgs#sops -- secrets/nuc121.yaml
