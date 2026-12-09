@@ -40,9 +40,9 @@ A Streamlit dashboard tracking the International Space Station: the app is
 
 - The dashboard is at **`http://isstracker.home.arpa`**. The container binds
   only to `127.0.0.1:8501`; nginx (`modules/reverse-proxy.nix`) fronts it on
-  port 80. `isstracker.home.arpa` is a Pi-hole local DNS record pointing at
-  this host — see [DNS and names](#dns-and-names). Before that record exists,
-  `http://192.168.1.121` still works (no port).
+  port 80. `isstracker.home.arpa` resolves to this host through one Pi-hole
+  wildcard record for the whole domain — see [DNS and names](#dns-and-names).
+  Before that record exists, `http://192.168.1.121` still works (no port).
 - The image is built by GitHub Actions in the app repo on every push to
   `master` and published publicly as
   `ghcr.io/manojmanivannan/liveisstracker-streamlit:latest`. The host does not
@@ -73,15 +73,33 @@ To ship a change to the app:
 Pi-hole runs on a **separate Raspberry Pi** and is not managed by this flake.
 It is the LAN resolver and the source of the local names; the NUC is only a
 client. A deploy covers the NUC side (nginx + the loopback container), not the
-Pi-hole record or the router, so three pieces have to agree.
+Pi-hole wildcard or the router, so three pieces have to agree.
 
-1. **Pi-hole holds the records.** In Pi-hole → Settings → DNS → Local DNS
-   records (v6; "Local DNS Records" in v5), add:
+1. **Pi-hole answers the whole `home.arpa` zone with one wildcard.** Its
+   Local DNS records are exact-match only: the table has no wildcard or regex
+   field, and Pi-hole's regex engine applies to blocking decisions, not to the
+   addresses it returns. Use dnsmasq's `address=` directive instead, which
+   answers a name and everything under it:
 
-   | Domain                  | IP             |
-   | ----------------------- | -------------- |
-   | `isstracker.home.arpa`  | `192.168.1.121` |
-   | `nuc121.home.arpa`      | `192.168.1.121` |
+   ```bash
+   # On the Raspberry Pi. This replaces the whole list, so pass every line.
+   sudo pihole-FTL --config misc.dnsmasq_lines \
+     '["address=/home.arpa/192.168.1.121"]'
+   ```
+
+   The same key exists in Settings → All settings → Misc → `dnsmasq_lines` and
+   in `/etc/pihole/pihole.toml` (`[misc] dnsmasq_lines`). Verify:
+
+   ```bash
+   dig +short isstracker.home.arpa @192.168.1.223   # -> 192.168.1.121
+   dig +short anything.home.arpa   @192.168.1.223   # -> 192.168.1.121
+   ```
+
+   One line covers every current and future app, because nginx selects the
+   vhost from the `Host` header; DNS never needs the individual names. The
+   trade-off is that a typo also resolves: an undefined name under `home.arpa`
+   returns this host and gets whichever server block nginx treats as default
+   instead of failing with NXDOMAIN.
 
    Use `home.arpa`: RFC 8375 reserves it for home networks. Do **not** use a
    registered domain such as `home.com`. Names that are not defined locally
@@ -133,9 +151,10 @@ To add one:
    expose the port directly.
 2. Add `<name> = <port>;` to `apps`. The vhost `<name>.<domain>` is generated
    from it, with WebSocket upgrades enabled.
-3. Add the Pi-hole record `<name>.home.arpa → 192.168.1.121`.
 
-No firewall change is needed: every app shares nginx on port 80.
+That is the whole change. The `home.arpa` wildcard already answers any name,
+and every app shares nginx on port 80, so neither Pi-hole nor the firewall
+needs editing.
 
 The NUC also publishes `nuc121.local` over mDNS (Avahi), which needs neither
 Pi-hole nor the router and is a useful fallback for SSH.
@@ -186,8 +205,8 @@ Equivalent to the older `rebuild-nixos .#nuc121` wrapper. Do **not** run it
 under `sudo` on the workstation: it is unnecessary and `sudo`'s
 `secure_path` will not find the binary.
 
-A deploy does not touch Pi-hole: the records live on the Raspberry Pi and are
-edited there (see [DNS and names](#dns-and-names)).
+A deploy does not touch Pi-hole: its `home.arpa` wildcard lives on the
+Raspberry Pi and is set there once (see [DNS and names](#dns-and-names)).
 
 A switch activates the configuration immediately but does not change the
 running kernel. Reboot when the kernel or initrd changed:
@@ -451,7 +470,7 @@ rm -f /tmp/host.age
 | Container still runs an old build after deploy | The pull succeeded but the image tag did not change (`latest` moves). Re-run `just refresh` and check `docker image inspect ghcr.io/...` on the host. |
 | `PasswordAuthentication` still `yes` | The switch did not activate, or you are reading an old generation. Check `/run/current-system`. |
 | `lsblk: /dev/mapper/...` during GRUB update | Was os-prober noise; removed. If it returns, `useOSProber` is back on. |
-| `isstracker.home.arpa` does not resolve | Pi-hole has no record, or the client is not using Pi-hole. Test directly: `dig +short isstracker.home.arpa @192.168.1.223`. |
+| `isstracker.home.arpa` does not resolve | The `address=/home.arpa/192.168.1.121` line is missing from Pi-hole's `misc.dnsmasq_lines`, or the client is not using Pi-hole. Test directly: `dig +short isstracker.home.arpa @192.168.1.223`. |
 | `http://isstracker.home.arpa` connection refused | nginx is down or the switch did not activate: `ssh manoj@nuc121 systemctl status nginx`. Port 80 must be in `allowedTCPPorts` (the module adds it). |
 | Dashboard loads but stays "Connecting" | The WebSocket upgrade is missing. The vhost needs `proxyWebsockets = true`; `recommendedProxySettings` supplies the headers. |
 | `http://192.168.1.121:8501` stopped working | Intended. The container now binds `127.0.0.1:8501` and nginx is the only entry point. Use `http://192.168.1.121` or the name. |

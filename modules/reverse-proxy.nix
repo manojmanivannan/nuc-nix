@@ -8,12 +8,14 @@
 # Adding an app:
 #   1. publish its container on loopback: "127.0.0.1:<port>:<port>"
 #   2. add `<name> = <port>;` to `apps`
-#   3. add `<name>.<domain> -> 192.168.1.121` in Pi-hole (on the Raspberry Pi)
+# Nothing else: Pi-hole answers the whole domain with one
+# `address=/<domain>/<ip>` wildcard (see "DNS and names" in the README), so a
+# new name needs no DNS record, and port 80 is already open.
 #
 # The names are resolved by Pi-hole, which runs on a separate Raspberry Pi;
-# see "DNS and names" in the README. This module only assumes that
-# `<name>.<networking.domain>` resolves to this host. Port 80 is opened once
-# here; more apps add no firewall rules.
+# this module only assumes that `<name>.<networking.domain>` resolves to this
+# host. nginx picks the vhost from the Host header; anything without a vhost
+# falls through to the default server block.
 #
 # `home.arpa` is reserved for home networks (RFC 8375). Do not use a
 # registered domain such as home.com: names that are not defined locally would
