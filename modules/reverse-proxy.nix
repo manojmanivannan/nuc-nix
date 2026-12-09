@@ -14,13 +14,14 @@
 #
 # The names are resolved by Pi-hole, which runs on a separate Raspberry Pi;
 # this module only assumes that `<name>.<networking.domain>` resolves to this
-# host. nginx picks the vhost from the Host header; anything without a vhost
-# falls through to the default server block.
+# host. nginx picks the vhost from the Host header, and the `_` vhost below
+# catches every name that matches none of them (a typo, the bare host name,
+# the raw IP) so it lists the apps instead of loading the first one.
 #
 # `home.arpa` is reserved for home networks (RFC 8375). Do not use a
 # registered domain such as home.com: names that are not defined locally would
 # leak to the public DNS and could resolve to someone else's records.
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 
 let
   domain = config.networking.domain;
@@ -29,6 +30,32 @@ let
   apps = {
     isstracker = 8501;
   };
+
+  # Answer for a Host that matches no app. Without a default server nginx
+  # falls back to the first server block, so `demo.home.arpa` would load
+  # whichever app happens to sort first; this page makes the mismatch obvious
+  # and keeps `http://<ip>` useful as a fallback before DNS is set up.
+  indexPage = pkgs.writeTextDir "index.html" ''
+    <!doctype html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <title>${config.networking.hostName}</title>
+      <style>
+        body { font: 16px/1.5 system-ui, sans-serif; margin: 4rem auto; max-width: 32rem; }
+      </style>
+    </head>
+    <body>
+      <h1>${config.networking.hostName}</h1>
+      <p>No app answers this host name. These do:</p>
+      <ul>
+        ${lib.concatMapStrings (name: ''
+          <li><a href="http://${name}.${domain}">${name}.${domain}</a></li>
+        '') (builtins.attrNames apps)}
+      </ul>
+    </body>
+    </html>
+  '';
 in
 {
   services.nginx = {
@@ -48,7 +75,14 @@ in
           proxyWebsockets = true;
         };
       }
-    ) apps;
+    ) apps // {
+      # Catch-all. `_` is nginx's conventional "matches any name"; as the
+      # default server it also answers the raw IP.
+      "_" = {
+        default = true;
+        root = indexPage;
+      };
+    };
   };
 
   # nginx is a native service, so unlike Docker's published ports it is

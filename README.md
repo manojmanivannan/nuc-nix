@@ -42,7 +42,8 @@ A Streamlit dashboard tracking the International Space Station: the app is
   only to `127.0.0.1:8501`; nginx (`modules/reverse-proxy.nix`) fronts it on
   port 80. `isstracker.home.arpa` resolves to this host through one Pi-hole
   wildcard record for the whole domain — see [DNS and names](#dns-and-names).
-  Before that record exists, `http://192.168.1.121` still works (no port).
+  Before that record exists, `http://192.168.1.121` (no port) lists the apps
+  and links to the dashboard.
 - The image is built by GitHub Actions in the app repo on every push to
   `master` and published publicly as
   `ghcr.io/manojmanivannan/liveisstracker-streamlit:latest`. The host does not
@@ -98,8 +99,10 @@ Pi-hole wildcard or the router, so three pieces have to agree.
    One line covers every current and future app, because nginx selects the
    vhost from the `Host` header; DNS never needs the individual names. The
    trade-off is that a typo also resolves: an undefined name under `home.arpa`
-   returns this host and gets whichever server block nginx treats as default
-   instead of failing with NXDOMAIN.
+   returns this host instead of failing with NXDOMAIN. nginx then answers with
+   its catch-all page (`_` in `modules/reverse-proxy.nix`), which lists the
+   real app names — so `demo.home.arpa` does **not** fall through to the
+   dashboard the way it would with no default server.
 
    Use `home.arpa`: RFC 8375 reserves it for home networks. Do **not** use a
    registered domain such as `home.com`. Names that are not defined locally
@@ -153,8 +156,8 @@ To add one:
    from it, with WebSocket upgrades enabled.
 
 That is the whole change. The `home.arpa` wildcard already answers any name,
-and every app shares nginx on port 80, so neither Pi-hole nor the firewall
-needs editing.
+the catch-all page picks the new name up on the next switch, and every app
+shares nginx on port 80, so neither Pi-hole nor the firewall needs editing.
 
 The NUC also publishes `nuc121.local` over mDNS (Avahi), which needs neither
 Pi-hole nor the router and is a useful fallback for SSH.
@@ -471,6 +474,7 @@ rm -f /tmp/host.age
 | `PasswordAuthentication` still `yes` | The switch did not activate, or you are reading an old generation. Check `/run/current-system`. |
 | `lsblk: /dev/mapper/...` during GRUB update | Was os-prober noise; removed. If it returns, `useOSProber` is back on. |
 | `isstracker.home.arpa` does not resolve | The `address=/home.arpa/192.168.1.121` line is missing from Pi-hole's `misc.dnsmasq_lines`, or the client is not using Pi-hole. Test directly: `dig +short isstracker.home.arpa @192.168.1.223`. |
+| An undefined name such as `demo.home.arpa` loads the dashboard | The catch-all `_` vhost is missing, which means nginx has no default server and answers with the first app. It is in `modules/reverse-proxy.nix`; deploy the switch, then reload: `sudo systemctl reload nginx`. |
 | `http://isstracker.home.arpa` connection refused | nginx is down or the switch did not activate: `ssh manoj@nuc121 systemctl status nginx`. Port 80 must be in `allowedTCPPorts` (the module adds it). |
 | Dashboard loads but stays "Connecting" | The WebSocket upgrade is missing. The vhost needs `proxyWebsockets = true`; `recommendedProxySettings` supplies the headers. |
 | `http://192.168.1.121:8501` stopped working | Intended. The container now binds `127.0.0.1:8501` and nginx is the only entry point. Use `http://192.168.1.121` or the name. |

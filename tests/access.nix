@@ -34,6 +34,12 @@ let
           cfg.services.nginx.virtualHosts;
     }
     {
+      # Without a default server nginx answers any unmatched Host with the
+      # first vhost, so `demo.home.arpa` would load the dashboard.
+      name = "unmatched host names get the index page, not the dashboard";
+      ok = let v = cfg.services.nginx.virtualHosts."_"; in v.default && v.locations == { };
+    }
+    {
       name = "port 80 is open for nginx";
       ok = builtins.elem 80 cfg.networking.firewall.allowedTCPPorts;
     }
