@@ -13,6 +13,8 @@
 #   time, so re-encrypting the token requires no image rebuild.
 # - The upstream app tries a MySQL database for position history but degrades
 #   gracefully when none is reachable, so no database is provisioned here.
+# - The container listens on 127.0.0.1:8501; nginx fronts it on port 80 at
+#   http://isstracker.home.arpa (modules/reverse-proxy.nix).
 { config, ... }:
 
 {
@@ -28,7 +30,11 @@
       # refresh` pull the newest image explicitly before restarting.
       pull = "missing";
 
-      ports = [ "8501:8501" ];
+      # Bind to loopback only: nginx (modules/reverse-proxy.nix) is the only
+      # way in, at http://isstracker.home.arpa. Docker publishes ports ahead
+      # of the NixOS firewall, so binding to 0.0.0.0 here would expose 8501 to
+      # the LAN even though the firewall would otherwise block it.
+      ports = [ "127.0.0.1:8501:8501" ];
       volumes = [
         "${config.sops.secrets."mapbox-token".path}:/run/secrets/mapbox-token:ro"
       ];

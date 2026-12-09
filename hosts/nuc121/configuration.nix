@@ -10,9 +10,10 @@
       ./hardware-configuration.nix
       # sops-nix: encrypted secrets decrypted at activation.
       ../../modules/secrets.nix
-      # Live ISS tracker: Nix-built Streamlit container with a sops-mounted
-      # Mapbox token.
+      # Live ISS tracker: Streamlit container with a sops-mounted Mapbox token.
       ../../modules/iss-tracker.nix
+      # nginx ingress: http://isstracker.home.arpa -> the container.
+      ../../modules/reverse-proxy.nix
     ];
 
   # Use the GRUB 2 boot loader. The machine boots legacy BIOS (no
@@ -25,6 +26,10 @@
   };
 
   networking.hostName = "nuc121"; # Define your hostname.
+  # Local network domain, served by Pi-hole on a separate Raspberry Pi.
+  # `home.arpa` is reserved for home networks (RFC 8375), so the names here are
+  # `nuc121.home.arpa` and `isstracker.home.arpa`, not `*.home.com`.
+  networking.domain = "home.arpa";
   # networking.wireless.enable = true;  # Enables wireless support via wpa_supplicant.
 
   # Configure network proxy if necessary
@@ -140,10 +145,15 @@
   };
 
   # Static IPv4 is configured on the NetworkManager WiFi profile (NM owns the
-  # interface):
+  # interface). The host uses Pi-hole (192.168.1.223) for DNS, with the router
+  # as a fallback so the NUC still resolves if the Pi is down:
   #   nmcli con mod toob-CB70F8 ipv4.method manual \
   #     ipv4.addresses 192.168.1.121/24 ipv4.gateway 192.168.1.1 \
-  #     ipv4.dns "192.168.1.1 1.1.1.1"
+  #     ipv4.dns "192.168.1.223 192.168.1.1" \
+  #     ipv4.dns-search "home.arpa"
+  #   nmcli con up toob-CB70F8
+  # The static address skips DHCP, so the router's advertised DNS does not
+  # reach this host; the profile is the only place its resolver is set.
 
   # List packages installed in system profile.
   # You can use https://search.nixos.org/ to find more packages (and options).

@@ -12,6 +12,7 @@ let
   cfg = flake.nixosConfigurations.nuc121.config;
   sshd = cfg.services.openssh.settings;
   manoj = cfg.users.users.manoj;
+  tracker = cfg.virtualisation.oci-containers.containers.iss-tracker;
 
   checks = [
     { name = "sshd rejects passwords"; ok = sshd.PasswordAuthentication == false; }
@@ -22,6 +23,20 @@ let
     { name = "sshd disables X11 forwarding"; ok = sshd.X11Forwarding == false; }
     { name = "manoj has an authorized key"; ok = manoj.openssh.authorizedKeys.keys != [ ]; }
     { name = "manoj's password comes from sops"; ok = manoj.hashedPasswordFile != null; }
+    {
+      name = "iss-tracker is reachable only through nginx";
+      ok = tracker.ports == [ "127.0.0.1:8501:8501" ];
+    }
+    {
+      name = "nginx fronts iss-tracker by name";
+      ok = cfg.services.nginx.enable
+        && builtins.hasAttr ("isstracker." + cfg.networking.domain)
+          cfg.services.nginx.virtualHosts;
+    }
+    {
+      name = "port 80 is open for nginx";
+      ok = builtins.elem 80 cfg.networking.firewall.allowedTCPPorts;
+    }
   ];
 
   failed = builtins.filter (c: !c.ok) checks;
