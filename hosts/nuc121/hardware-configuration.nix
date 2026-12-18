@@ -13,14 +13,8 @@
   boot.kernelModules = [ "kvm-intel" ];
   boot.extraModulePackages = [ ];
 
-  fileSystems."/" =
-    { device = "/dev/disk/by-uuid/f5856f1a-b5d9-4d59-9321-dc0d3ec9c74a";
-      fsType = "ext4";
-    };
-
-  swapDevices =
-    [ { device = "/dev/disk/by-uuid/e5c6c4fa-0709-483c-aaab-4881565b1193"; }
-    ];
+  # fileSystems and swapDevices are declared by hosts/nuc121/disko.nix (disko
+  # module); keeping the generated ones here would conflict on eval.
 
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
   hardware.cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
