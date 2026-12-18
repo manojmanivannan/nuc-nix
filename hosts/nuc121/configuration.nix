@@ -81,7 +81,11 @@
   users.users."manoj" = {
     isNormalUser = true;
     description = "manoj";
-    extraGroups = [ "networkmanager" "wheel" ];
+    # `docker` lets manoj run the docker CLI without sudo. This is
+    # root-equivalent: anyone in the group can bind-mount / into a container.
+    # The only container here is managed by systemd, so this is for
+    # inspection (docker ps/logs/images), not for privileged operations.
+    extraGroups = [ "networkmanager" "wheel" "docker" ];
     packages = with pkgs; [];
     # Managed by sops-nix; see modules/secrets.nix.
     hashedPasswordFile = config.sops.secrets."manoj-password".path;

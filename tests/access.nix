@@ -24,6 +24,13 @@ let
     { name = "manoj has an authorized key"; ok = manoj.openssh.authorizedKeys.keys != [ ]; }
     { name = "manoj's password comes from sops"; ok = manoj.hashedPasswordFile != null; }
     {
+      # Root-equivalent, but deliberate: the docker CLI should work without
+      # sudo. See the design note in README.md.
+      name = "manoj can use docker without sudo";
+      ok = cfg.virtualisation.docker.enable
+        && builtins.elem "docker" manoj.extraGroups;
+    }
+    {
       name = "iss-tracker is reachable only through nginx";
       ok = tracker.ports == [ "127.0.0.1:8501:8501" ];
     }

@@ -196,7 +196,7 @@ nixos-rebuild switch \
   --target-host manoj@nuc121 \
   --elevate=sudo
 ssh manoj@nuc121 \
-  'sudo docker pull ghcr.io/manojmanivannan/liveisstracker-streamlit:latest && sudo systemctl restart docker-iss-tracker'
+  'docker pull ghcr.io/manojmanivannan/liveisstracker-streamlit:latest && sudo systemctl restart docker-iss-tracker'
 ```
 
 `--build-host` copies the flake to the NUC and builds the system there (the
@@ -204,6 +204,8 @@ container image is **not** built here — it comes from GHCR); `--target-host`
 runs activation there over SSH; `--elevate=sudo` wraps activation in sudo,
 which is passwordless for `wheel` on this host. The final `pull` runs before
 the restart, so a failed pull leaves the previously running container alone.
+`docker pull` runs without `sudo` because `manoj` is in the `docker` group;
+only the systemd restart still needs root.
 
 Equivalent to the older `rebuild-nixos .#nuc121` wrapper. Do **not** run it
 under `sudo` on the workstation: it is unnecessary and `sudo`'s
@@ -549,6 +551,13 @@ layout to GPT with an ESP per
   activation work, and `manoj` is already a trusted user. Remove
   `security.sudo.wheelNeedsPassword = false` and pass `-S` to
   `nixos-rebuild` if you would rather type a password.
+- **Docker without sudo means root-equivalent.** `manoj` is in the `docker`
+  group, so the CLI works on the root daemon with no `sudo`. That group can
+  bind-mount `/` and start a privileged container, so it is equivalent to
+  `wheel`; membership is for inspecting the system-managed container
+  (`docker ps`, `docker logs`, `docker images`), not for running workloads
+  that should be declared in Nix. Group membership applies to new login
+  sessions, so it takes effect on the next SSH connection after the switch.
 - **Build on the target.** The workstation is x86_64 Linux and could build
   locally, but the NUC already holds the 26.11 store, so `--build-host`
   keeps deploys fast and independent of the workstation's store.

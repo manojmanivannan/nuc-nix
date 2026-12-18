@@ -15,7 +15,7 @@ deploy:
 
 # Pull the latest tracker image and restart the container (no rebuild)
 refresh:
-    ssh {{host}} 'sudo docker pull {{image}} && sudo systemctl restart docker-iss-tracker'
+    ssh {{host}} 'docker pull {{image}} && sudo systemctl restart docker-iss-tracker'
 
 # Evaluate the whole system without building anything
 check:
