@@ -162,10 +162,10 @@
 
   # List packages installed in system profile.
   # You can use https://search.nixos.org/ to find more packages (and options).
-  # environment.systemPackages = with pkgs; [
-  #   vim # Do not forget to add an editor to edit configuration.nix! The Nano editor is also installed by default.
-  #   wget
-  # ];
+  environment.systemPackages = with pkgs; [
+    # Terminal resource monitor, for `ssh -t manoj@nuc121 btop` and the console.
+    btop
+  ];
 
   # Some programs need SUID wrappers, can be configured further or are
   # started in user sessions.
