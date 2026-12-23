@@ -22,14 +22,28 @@ git clone https://github.com/manojmanivannan/nuc-nix && cd nuc-nix
 
 ## 2. Partition, format and mount the target disk
 
+The NixOS 26.11 installer ships with Nix's experimental features turned off, and
+both the flake reference and `nix-command` need them enabled explicitly. Use the
+combined mode: `destroy` on its own only repartitions, leaving the filesystems
+unformatted and unmounted.
+
 ```bash
-sudo nix run github:nix-community/disko -- \
-  --mode destroy --flake .#nuc121
+sudo nix --extra-experimental-features 'nix-command flakes' run \
+  github:nix-community/disko -- \
+  --mode destroy,format,mount --flake .#nuc121
 ```
 
-Equivalent without the nixpkgs run: `sudo nix build
-.#nixosConfigurations.nuc121.config.system.build.diskoScript` and execute
-`result/bin/disko`.
+Without the flag Nix stops with `experimental Nix feature 'nix-command' is
+disabled`. `nixos-install --flake` in step 3 enables the features itself, so it
+needs no flag.
+
+Equivalent without the nixpkgs run:
+
+```bash
+sudo nix --extra-experimental-features 'nix-command flakes' build \
+  .#nixosConfigurations.nuc121.config.system.build.diskoScript
+sudo result/bin/disko
+```
 
 Either way, verify with `lsblk -f` that `nvme0n1p1` is ext4 mounted at `/mnt`
 and `nvme0n1p2` is swap before moving on.
