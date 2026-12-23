@@ -25,7 +25,7 @@ let
     { name = "manoj's password comes from sops"; ok = manoj.hashedPasswordFile != null; }
     {
       # Root-equivalent, but deliberate: the docker CLI should work without
-      # sudo. See the design note in README.md.
+      # sudo. See docs/design.md.
       name = "manoj can use docker without sudo";
       ok = cfg.virtualisation.docker.enable
         && builtins.elem "docker" manoj.extraGroups;

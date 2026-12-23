@@ -9,7 +9,7 @@
 #   1. publish its container on loopback: "127.0.0.1:<port>:<port>"
 #   2. add `<name> = <port>;` to `apps`
 # Nothing else: Pi-hole answers the whole domain with one
-# `address=/<domain>/<ip>` wildcard (see "DNS and names" in the README), so a
+# `address=/<domain>/<ip>` wildcard (see docs/networking.md), so a
 # new name needs no DNS record, and port 80 is already open.
 #
 # The names are resolved by Pi-hole, which runs on a separate Raspberry Pi;

@@ -1,0 +1,78 @@
+# Design notes
+
+Why the setup looks the way it does, and what is deliberately missing.
+
+## Build on the target
+
+The workstation is x86_64 Linux and could build locally, but the NUC already
+holds the 26.11 store, so `--build-host` keeps deploys fast and independent of
+the workstation's store. The container image is not built by Nix at all: it is
+published from the app repo, where its Dockerfile and pinned requirements
+live, so image updates neither grow the Nix store nor require a host rebuild.
+
+## Loopback container, nginx in front
+
+Docker installs its own DNAT rules ahead of the NixOS `INPUT` chain, so a
+published port is reachable even when `allowedTCPPorts` does not list it —
+that is why `:8501` worked with no firewall rule. Binding the container to
+`127.0.0.1` and fronting it with nginx removes that LAN surface and gives one
+place to add names. Only nginx (port 80) is a native service and therefore
+needs a firewall entry.
+
+## Names
+
+Pi-hole is exact-match only, so the whole `home.arpa` zone is answered by one
+dnsmasq `address=` line, and nginx's `Host` header does the per-app routing.
+That splits the problem cleanly: DNS needs one record for all time, and the
+catch-all vhost makes an unknown name obviously wrong instead of silently
+serving an app. Details in [Networking and names](networking.md).
+
+## Legacy BIOS
+
+The NUC has no `/sys/firmware/efi`, so GRUB owns `/dev/nvme0n1` and the disk
+uses an msdos disklabel. Switching to systemd-boot or GPT would need a
+repartition — see [Fresh install](fresh-install.md).
+
+## Secrets
+
+Encrypting to the host's SSH host key means nothing readable by the host lives
+in git, and no separate age key has to be installed on the host. The cost is
+that a host-key change requires re-encrypting — see
+[Secrets](secrets.md#host-reinstall-or-new-ssh-host-key).
+
+## WiFi credentials stay out of the store
+
+The static address lives on the NetworkManager profile `toob-CB70F8`, applied
+imperatively with `nmcli`; the command is recorded in `configuration.nix`. It
+survives reboots and rebuilds, and the Wi-Fi passphrase never enters the Nix
+store.
+
+## Passwordless sudo
+
+It is what makes unattended remote activation work, and `manoj` is already a
+trusted user. See [Remote access](access.md#passwordless-sudo).
+
+## Docker without sudo means root-equivalent
+
+`manoj` is in the `docker` group, so the CLI works on the root daemon with no
+`sudo`. That group can bind-mount `/` and start a privileged container, so it
+is equivalent to `wheel`. Membership is for inspecting the system-managed
+container (`docker ps`, `docker logs`, `docker images`), not for running
+workloads that should be declared in Nix. Group membership applies to new
+login sessions, so it takes effect on the next SSH connection after the
+switch.
+
+`just refresh` relies on this: `docker pull` runs unprivileged, and only the
+systemd restart uses `sudo`.
+
+## Not included
+
+Deliberately absent, because they cost more than they buy on one host:
+`deploy-rs`/`colmena`, `cloudflared`, `nixos-hardware` (its
+`intel-nuc-7i3bnb` profile only adds thermald and fstrim, both covered here),
+and `system.autoUpgrade`.
+
+Tailscale as a subnet router is the next likely addition.
+
+(`disko` was added for declarative disk layout; it only runs during a fresh
+install — see [Fresh install](fresh-install.md).)
