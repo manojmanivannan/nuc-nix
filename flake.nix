@@ -17,17 +17,61 @@
     sops-nix.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = { nixpkgs, disko, sops-nix, ... }: {
-    nixosConfigurations = {
-      nuc121 = nixpkgs.lib.nixosSystem {
-        system = "x86_64-linux";
-        modules = [
-          ./hosts/nuc121/configuration.nix
-          ./hosts/nuc121/disko.nix
-          disko.nixosModules.default
-          sops-nix.nixosModules.sops
-        ];
-      };
+  outputs = { nixpkgs, disko, sops-nix, ... }:
+    let
+      # One entry per machine. `name` is what the flake output and the
+      # hosts/<name>/ directory are keyed by; `hostname` and `domain` become
+      # networking.hostName and networking.domain.
+      #
+      # `ipv4Address`/`defaultGateway` are the host's static IPv4 settings.
+      # Nix does not apply them: the NUC reaches the LAN over Wi-Fi, which
+      # NetworkManager owns, and configuring the address here would mean
+      # putting the Wi-Fi passphrase in the store (see docs/design.md). The
+      # address therefore lives on the NetworkManager profile `toob-CB70F8`,
+      # and these fields are the source of truth that profile must match.
+      # Change them together; docs/networking.md has the `nmcli` command.
+      hosts = [
+        {
+          name = "nuc121";
+          hostname = "nuc121";
+          domain = "home.arpa";
+          ipv4Address = "192.168.1.121";
+          defaultGateway = "192.168.1.1";
+        }
+      ];
+
+      makeSystem =
+        {
+          name,
+          hostname,
+          domain,
+          ipv4Address,
+          defaultGateway,
+        }:
+        nixpkgs.lib.nixosSystem {
+          system = "x86_64-linux";
+          specialArgs = {
+            inherit
+              hostname
+              domain
+              ipv4Address
+              defaultGateway
+              ;
+          };
+          modules = [
+            ./hosts/${name}/configuration.nix
+            ./hosts/${name}/disko.nix
+            disko.nixosModules.default
+            sops-nix.nixosModules.sops
+          ];
+        };
+    in
+    {
+      nixosConfigurations = builtins.listToAttrs (
+        map (host: {
+          inherit (host) name;
+          value = makeSystem host;
+        }) hosts
+      );
     };
-  };
 }

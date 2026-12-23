@@ -71,19 +71,43 @@ Pi-hole's own DHCP server.
 
 ## The NUC itself
 
-The NUC's static address skips DHCP, so the router's DNS setting never reaches
-it. Its NetworkManager profile, `toob-CB70F8`, sets the resolver directly with
-the router as a fallback (the same values are recorded in
-`hosts/nuc121/configuration.nix`):
+The host's name, domain, address and gateway are declared once, on its entry in
+the `hosts` list in `flake.nix`:
+
+```nix
+{
+  name = "nuc121";
+  hostname = "nuc121";
+  domain = "home.arpa";
+  ipv4Address = "192.168.1.121";
+  defaultGateway = "192.168.1.1";
+}
+```
+
+`hostname` and `domain` are applied by Nix (`networking.hostName`,
+`networking.domain`). The address is not: the NUC reaches the LAN over Wi-Fi
+(`wlp58s0`), which NetworkManager owns, and setting the address from Nix would
+mean putting the Wi-Fi passphrase in the store. Instead the NetworkManager
+profile `toob-CB70F8` carries it, applied imperatively:
 
 ```bash
-nmcli con mod toob-CB70F8 ipv4.dns "192.168.1.223 192.168.1.1" \
+nmcli con mod toob-CB70F8 \
+  ipv4.method manual \
+  ipv4.addresses 192.168.1.121/24 \
+  ipv4.gateway 192.168.1.1 \
+  ipv4.dns "192.168.1.223 192.168.1.1" \
   ipv4.dns-search "home.arpa"
 nmcli con up toob-CB70F8
 ```
 
-The profile is applied imperatively and survives reboots and rebuilds;
-Wi-Fi credentials stay out of the Nix store.
+The profile survives reboots and rebuilds, and Wi-Fi credentials stay out of
+the Nix store. The two records have to agree: the flake says what the address
+should be, the profile is what takes effect, and Nix cannot check one against
+the other. Re-run the command when the `hosts` entry changes.
+
+Because the static address skips DHCP, the router's DNS setting never reaches
+this host; the profile's `ipv4.dns` is the only place its resolver is set
+(Pi-hole first, router as a fallback).
 
 ## mDNS fallback
 
