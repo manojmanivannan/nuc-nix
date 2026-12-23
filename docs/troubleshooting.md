@@ -24,6 +24,13 @@
 | `just deploy` fails at the `docker pull` step | GHCR unreachable or the image was not published. Check the app repo's Actions tab; the old container keeps running until a pull succeeds. |
 | Container still runs an old build after deploy | The pull succeeded but the image tag did not change (`latest` moves). Re-run `just refresh` and check `docker image inspect ghcr.io/...` on the host. |
 
+## Host address
+
+| Symptom | Cause and fix |
+| --- | --- |
+| The host still uses the old address after editing `ipv4Address` in `flake.nix` | Only `hostname` and `domain` are applied by Nix; the address lives on the NetworkManager profile. Re-run the `nmcli con mod` command from [The NUC itself](networking.md#the-nuc-itself), then `nmcli con up toob-CB70F8`. |
+| Names resolve to the old address after the host moves | Pi-hole's `address=/home.arpa/<ip>` line still names the old address. Update it — see [DNS](networking.md#dns-one-pihole-wildcard) — as well as the profile above. |
+
 ## Names and nginx
 
 | Symptom | Cause and fix |

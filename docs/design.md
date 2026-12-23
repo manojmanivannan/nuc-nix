@@ -43,9 +43,12 @@ that a host-key change requires re-encrypting — see
 ## WiFi credentials stay out of the store
 
 The static address lives on the NetworkManager profile `toob-CB70F8`, applied
-imperatively with `nmcli`; the command is recorded in `configuration.nix`. It
-survives reboots and rebuilds, and the Wi-Fi passphrase never enters the Nix
-store.
+imperatively with `nmcli`; the command is recorded in
+[Networking and names](networking.md#the-nuc-itself). It survives reboots and
+rebuilds, and the Wi-Fi passphrase never enters the Nix store. The host is
+still described in one place: `flake.nix` declares its hostname, domain,
+address and gateway, and the profile is expected to match. Only the passphrase,
+and the act of applying the manual address to the profile, stay outside Nix.
 
 ## Passwordless sudo
 

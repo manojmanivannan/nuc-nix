@@ -10,6 +10,10 @@ name on port 80, and Pi-hole — on a separate Raspberry Pi — resolves the who
 | -------- | --------------- | ---------- | --------------- | ----------- |
 | `nuc121` | `192.168.1.121` | `.#nuc121` | Intel NUC7i7BNH | legacy BIOS |
 
+- **Identity** — the `hosts` list in `flake.nix` is the one place a machine's
+  hostname, domain, static address and gateway are declared. The address is
+  applied by NetworkManager, not Nix; see
+  [Networking and names](docs/networking.md#the-nuc-itself).
 - **OS** — NixOS 26.11 (Zokor); the flake follows `nixos-26.11`.
 - **Apps** — the ISS tracker at <http://isstracker.home.arpa>; see
   [Services](docs/services.md).

@@ -2,7 +2,7 @@
 # your system. Help is available in the configuration.nix(5) man page, on
 # https://search.nixos.org/options and in the NixOS manual (`nixos-help`).
 
-{ config, pkgs, ... }:
+{ config, pkgs, hostname, domain, ... }:
 
 {
   imports =
@@ -25,11 +25,14 @@
     configurationLimit = 10;
   };
 
-  networking.hostName = "nuc121"; # Define your hostname.
-  # Local network domain, served by Pi-hole on a separate Raspberry Pi.
-  # `home.arpa` is reserved for home networks (RFC 8375), so the names here are
-  # `nuc121.home.arpa` and `isstracker.home.arpa`, not `*.home.com`.
-  networking.domain = "home.arpa";
+  # Hostname and local domain are declared on this host's entry in the `hosts`
+  # list in flake.nix and arrive here as specialArgs, so the machine's identity
+  # is described in one place next to its address. The domain is served by
+  # Pi-hole on a separate Raspberry Pi; `home.arpa` is reserved for home
+  # networks (RFC 8375), so the names are `nuc121.home.arpa` and
+  # `isstracker.home.arpa`, not `*.home.com`.
+  networking.hostName = hostname;
+  networking.domain = domain;
   # networking.wireless.enable = true;  # Enables wireless support via wpa_supplicant.
 
   # Configure network proxy if necessary
@@ -148,16 +151,14 @@
     };
   };
 
-  # Static IPv4 is configured on the NetworkManager WiFi profile (NM owns the
-  # interface). The host uses Pi-hole (192.168.1.223) for DNS, with the router
-  # as a fallback so the NUC still resolves if the Pi is down:
-  #   nmcli con mod toob-CB70F8 ipv4.method manual \
-  #     ipv4.addresses 192.168.1.121/24 ipv4.gateway 192.168.1.1 \
-  #     ipv4.dns "192.168.1.223 192.168.1.1" \
-  #     ipv4.dns-search "home.arpa"
-  #   nmcli con up toob-CB70F8
-  # The static address skips DHCP, so the router's advertised DNS does not
-  # reach this host; the profile is the only place its resolver is set.
+  # Static IPv4 (`ipv4Address`/`defaultGateway` in flake.nix) is configured on
+  # the NetworkManager Wi-Fi profile `toob-CB70F8`, not here: NetworkManager
+  # owns wlp58s0, and applying the address from Nix would put the Wi-Fi
+  # passphrase in the store. The flake entry is the source of truth the profile
+  # must match, and docs/networking.md has the `nmcli con mod` command that
+  # applies it (including Pi-hole 192.168.1.223 as DNS, with the router as a
+  # fallback). The static address skips DHCP, so the router's advertised DNS
+  # never reaches this host; the profile is the only place its resolver is set.
 
   # List packages installed in system profile.
   # You can use https://search.nixos.org/ to find more packages (and options).
