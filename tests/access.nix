@@ -10,8 +10,10 @@
 # The shared SSH/user policy applies to every host. Checks for Docker, for
 # loopback-only port publishing, for the ingress vhosts and for nginx run only
 # where the relevant containers or apps exist, so a host that runs nothing is
-# not asked to satisfy them. One check is fleet-wide: because the apps share a
-# single DNS suffix, no app name may be declared on two hosts.
+# not asked to satisfy them. Three checks are fleet-wide: because the apps
+# share a single DNS suffix, no app name may be declared on two hosts; and the
+# wildcard host's catch-all directory has to keep naming the hosts that
+# actually declare each app it lists.
 { root ? ./.. }:
 
 let
@@ -141,7 +143,38 @@ let
     (app: builtins.length appOwners.${app} > 1)
     (builtins.attrNames appOwners);
 
-  fleetChecks = [
+  # The host that owns the DNS wildcard lists the names served elsewhere so its
+  # catch-all page can answer an unknown name with the whole namespace. Each of
+  # those entries is a second copy of a declaration that lives on another host,
+  # so it can go stale — a name typed wrong, or left behind when an app moves
+  # — and the page that is supposed to be the directory would offer a dead
+  # link. Every entry must name an app some *other* host declares.
+  directoryOn = host:
+    flake.nixosConfigurations.${host}.config.homelab.ingress.directory or { };
+
+  directoryChecks = builtins.concatMap (
+    host:
+    map (
+      app:
+      let
+        other = (directoryOn host).${app};
+        owners = appOwners.${app} or [ ];
+      in
+      {
+        inherit host;
+        name = "the catch-all directory lists ${app} on ${other}, which declares it"
+          + (
+            if builtins.elem other owners && other != host then
+              ""
+            else
+              " (declared on: ${builtins.concatStringsSep ", " (if owners == [ ] then [ "no host" ] else owners)})"
+          );
+        ok = builtins.elem other owners && other != host;
+      }
+    ) (builtins.attrNames (directoryOn host))
+  ) names;
+
+  fleetChecks = directoryChecks ++ [
     {
       host = "fleet";
       name = "no app name is declared on two hosts"

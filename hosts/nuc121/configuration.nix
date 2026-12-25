@@ -27,6 +27,13 @@
   # http://isstracker.home.arpa (see modules/reverse-proxy.nix).
   homelab.ingress.apps.isstracker = 8501;
 
+  # Names served by the other board. This host owns Pi-hole's `home.arpa`
+  # wildcard, so every unknown name lands on its catch-all page, which is where
+  # a visitor looks for the whole namespace. It cannot discover a sibling's
+  # apps, so each remote name is listed here too — mirroring that app's Pi-hole
+  # `dns.hosts` record, and checked against it by tests/access.nix.
+  homelab.ingress.directory.whoami = "nuc122";
+
   # Static IPv4 (`ipv4Address`/`defaultGateway` in flake.nix) is configured on
   # the NetworkManager Wi-Fi profile `toob-CB70F8`, not here: NetworkManager
   # owns wlp58s0, and applying the address from Nix would put the Wi-Fi

@@ -39,6 +39,14 @@ whole `home.arpa` namespace comes from a dnsmasq `address=` line, and nginx's
 default host needs one DNS record for all time, and the catch-all vhost makes
 an unknown name obviously wrong instead of silently serving an app.
 
+Because every unknown name lands there, that page is also the namespace's
+directory, so it lists the apps of both boards with the host that answers each.
+Its own apps it knows; the other host's cannot be discovered, since DNS and not
+the flake decides where a name goes, so they are declared in
+`homelab.ingress.directory` — one line per remote app, mirroring that app's
+Pi-hole record. It is the one place where a name appears twice, and
+`tests/access.nix` checks the two still agree.
+
 The namespace is shared. Every host declares `domain = "home.arpa"`, so apps
 are `<app>.home.arpa` on both boards and nothing in the name says which machine
 serves one. DNS carries that: `nuc121` keeps the wildcard, and each app on

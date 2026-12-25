@@ -77,6 +77,20 @@ The trade-offs run in opposite directions:
   visible, so `demo.home.arpa` does **not** fall through to the dashboard the
   way it would with no default server.
 
+Because that page answers every unknown name, it is the one a visitor sees
+when looking for *anything* under `home.arpa`, so it lists every app — not just
+the wildcard host's. A host cannot discover a sibling's apps, so each remote
+name is declared a second time, on the wildcard host only:
+
+```nix
+# hosts/nuc121/configuration.nix. One line per app served elsewhere, mirroring
+# that app's dns.hosts record; the link is built from the name and domain.
+homelab.ingress.directory.whoami = "nuc122";
+```
+
+`tests/access.nix` fails if an entry names a host that does not declare that
+app, or one that serves it itself, so the page cannot drift into dead links.
+
 Because the namespace is flat, an app name may be declared on only one host.
 Two hosts claiming `whoami.home.arpa` would leave one of them unreachable and
 the mistake would show up as the wrong page, so `tests/access.nix` fails the
@@ -192,8 +206,10 @@ homelab.ingress.apps.isstracker = 8501;
 Each entry generates a vhost `<name>.<domain>` that proxies to
 `127.0.0.1:<port>`, with WebSocket upgrades enabled. The `_` vhost is the
 default server: it answers any name that matches no app (a typo, the bare host
-name, the raw IP) with a page listing the real ones. Without it nginx would
-fall back to the first vhost and `demo.home.arpa` would load an app.
+name, the raw IP) with a page listing the real ones — this host's apps, plus
+whatever `homelab.ingress.directory` says is served elsewhere, labelled with
+that host. Without it nginx would fall back to the first vhost and
+`demo.home.arpa` would load an app.
 
 nginx is a native service, so unlike Docker's published ports it is subject to
 the NixOS firewall. Port 80 is added to `allowedTCPPorts` by the module; it is
@@ -231,9 +247,12 @@ To add one on a host:
 3. Make the name resolve to that host: nothing to do on `nuc121`, whose
    wildcard already answers every name; on any other host, add one `dns.hosts`
    record (above).
+4. If the app is not on the wildcard host, add it to that host's
+   `homelab.ingress.directory` (above), so the catch-all page offers the name
+   instead of hiding it.
 
-The port 80 vhost, the firewall and the catch-all page follow from step 2, so a
-deploy is all that is left.
+The port 80 vhost, the firewall and the catch-all page follow from steps 1–2,
+so a deploy is all that is left.
 
 ## Why `home.arpa`
 
