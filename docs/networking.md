@@ -129,17 +129,63 @@ dig +short anything.home.arpa    @192.168.1.223   # -> 192.168.1.121 (wildcard)
 If a name for a second host comes back as `192.168.1.121`, its `dns.hosts`
 entry is missing.
 
+`dig` only proves Pi-hole knows the name. To see which clients ask it, and so
+whether the LAN is pointed at the Pi or at the router relaying for it:
+
+```bash
+ssh manoj@pihole.local "sudo -n pihole-FTL sqlite3 /etc/pihole/pihole-FTL.db \
+  \"SELECT client, count(*) FROM queries WHERE timestamp > strftime('%s','now')-600 GROUP BY client;\""
+```
+
+Rows for `192.168.1.1` mean the router is relaying; device addresses mean the
+device asked Pi-hole itself.
+
 ## The router
 
-Point the router's DHCP DNS at the Pi's address (`192.168.1.223`) and leave
-the secondary empty. Keep the router as the DHCP server; do not enable
-Pi-hole's own DHCP server.
+The router is a Linksys Smart Wi-Fi box, and it does not resolve anything: it
+**relays** every query to Pi-hole. DHCP hands out only the router —
+`192.168.1.1` as IPv4 option 6, and the same box over IPv6 as the RDNSS — and
+the router forwards to `192.168.1.223`. Every device on the LAN therefore
+resolves `home.arpa` names and gets filtering without being configured.
 
-- `192.168.1.223` is inside the router's DHCP pool (`192.168.1.10–254`), so it
-  must have a DHCP reservation — otherwise the router can hand it to another
-  device and every client loses DNS.
-- A public secondary resolver lets clients bypass filtering.
-- If the Pi is down, every DHCP client loses DNS until it returns.
+Its `Static DNS 1/2/3` fields under **Connectivity → Local Network → DHCP
+Server** are not that DHCP option: on this firmware they set the router's own
+resolver, which is the only reason the relay works. A lease taken minutes after
+the fields were filled still arrived with `domain_name_server {192.168.1.1}`,
+while the router answered `home.arpa` and returned `0.0.0.0` for ad domains.
+The `Static DNS` fields under **Internet Settings** play no part.
+
+Two consequences:
+
+- Pi-hole sees one client. Every query arrives from `192.168.1.1`, so
+  per-client statistics, client groups and per-client blocking cannot work, and
+  the real origin of a query is lost.
+- The names hang off a router field. If `Static DNS 1` falls back to `0.0.0.0`
+  — a factory reset, a firmware update, someone switching it to Automatic —
+  the router asks the ISP, `home.arpa` becomes NXDOMAIN, and the services
+  disappear from every device that is not pointed at the Pi directly. Pi-hole
+  itself keeps working throughout.
+
+Nothing in this router's UI changes what DHCP clients are told, so per-client
+visibility needs Pi-hole's own DHCP server: disable the router's and enable
+Pi-hole's (Settings → DHCP/DNS → DHCP server), keeping the router as gateway.
+That is a trade, not a free upgrade: the Pi then becomes the single source of
+leases, and while it is down the LAN gets none. The default here is to keep the
+router's DHCP and accept the relay.
+
+The three fixed addresses sit inside the router's pool (`192.168.1.10–254`) and
+need a DHCP reservation (**DHCP Reservations** on that same page) either way:
+`192.168.1.223` for the Pi, `192.168.1.121` and `192.168.1.122` for the NUCs.
+Without the Pi's, the router can lease its address to something else and the
+whole house loses DNS.
+
+- There is no public secondary resolver anywhere in the chain, so nothing
+  bypasses filtering.
+- If the Pi is down the router relays to nothing, so the LAN loses DNS whether
+  clients point at the router or at the Pi.
+- If names stop resolving after a firmware update, check `Static DNS 1` first,
+  then any DNS rebind protection setting: it discards answers that carry a
+  private address, which is every `home.arpa` answer here.
 
 ## The NUC itself
 
@@ -205,8 +251,9 @@ address declaratively instead, since there is no passphrase to protect — see
 With `ipv4.method manual` the router's DNS setting never reaches the host,
 because the address skips DHCP entirely, so the profile's `ipv4.dns` is the only
 place the resolver is set (Pi-hole first, router as a fallback). A board on a
-reserved lease does see the router's DNS, which is why it has to name Pi-hole and
-set `ipv4.ignore-auto-dns yes`.
+reserved lease is told only the router, which relays to the Pi; the profile
+names Pi-hole itself and sets `ipv4.ignore-auto-dns yes`, so the host does not
+depend on that relay.
 
 ## mDNS fallback
 

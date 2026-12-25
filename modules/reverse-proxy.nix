@@ -153,5 +153,15 @@ in
     # subject to the NixOS firewall. The containers themselves stay on
     # loopback.
     networking.firewall.allowedTCPPorts = [ 80 ];
+
+    # Browsers upgrade `http://` navigations to HTTPS on their own — Chrome on
+    # Android does, and asks for 443 first. Nothing here listens on 443, and the
+    # firewall *drops* unlisted ports by default, so that upgrade hangs for the
+    # whole SYN-retry period instead of failing: the page never loads, even
+    # though DNS and port 80 are fine (seen on a phone: 27 SYNs to 443, none to
+    # 80). Refusing makes the upgrade fail instantly, and the browser falls back
+    # to http:// as it intends to. This is the only reason to prefer refusing
+    # over dropping here; there is no TLS to serve yet.
+    networking.firewall.rejectPackets = true;
   };
 }

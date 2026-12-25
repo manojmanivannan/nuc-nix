@@ -156,6 +156,7 @@ substituting its own address and log source.
 | `http://isstracker.home.arpa` connection refused | nginx is down or the switch did not activate: `ssh manoj@nuc121 systemctl status nginx`. Port 80 must be in `allowedTCPPorts` (the module adds it). |
 | Dashboard loads but stays "Connecting" | The WebSocket upgrade is missing. The vhost needs `proxyWebsockets = true`; `recommendedProxySettings` supplies the headers. |
 | `http://192.168.1.121:8501` stopped working | Intended. The container binds `127.0.0.1:8501` and nginx is the only entry point. Use `http://192.168.1.121` or the name. |
+| A phone shows a spinner and never loads `http://<app>.home.arpa`, while `curl` from a computer works | The phone's browser upgraded the navigation to HTTPS and asked for port 443, which nothing serves. The host is now `rejectPackets = true` (`modules/reverse-proxy.nix`), so that upgrade fails in milliseconds and the browser falls back to `http://`. If it still refuses to fall back, Chrome's **Settings → Privacy and security → Security → Always use secure connections** is on (or the site is HSTS-preloaded), and it has to be turned off or given an exception. Confirm the diagnosis by capturing on the host: SYNs to `.443` with none to `.80` mean this row. |
 
 ## Access
 
