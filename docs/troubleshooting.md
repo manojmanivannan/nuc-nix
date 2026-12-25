@@ -50,9 +50,9 @@ sudo chmod 600 /mnt/etc/NetworkManager/system-connections/home.nmconnection
 
 The SSID is case-sensitive and the `chmod 600` is required — NetworkManager
 silently ignores a connection file that `root` does not own exclusively. For a
-WPA3-only network replace `key-mgmt=wpa-psk` with `key-mgmt=sae`. The same
-block is step 4 of [Fresh install](fresh-install.md#4-optional-wi-fi-on-the-disk-before-the-first-boot),
-where it belongs for the next board.
+WPA3-only network replace `key-mgmt=wpa-psk` with `key-mgmt=sae`. A normal
+install does not need this: [fresh install](fresh-install.md#5-first-boot-get-on-the-network)
+joins the network at the console with `nmtui`, which writes the same profile.
 
 If the password is broken too, set a temporary one in the same session, so a
 wrong SSID does not leave you locked out of the console you would need to

@@ -18,7 +18,7 @@ Pi-hole — on a separate Raspberry Pi — resolves the names.
   boards reach the LAN over Wi-Fi and the passphrase stays out of the store.
   That is why a board that has just been installed has no network — see
   [The NUC itself](docs/networking.md#the-nuc-itself) and
-  [Fresh install](docs/fresh-install.md#6-first-boot-get-on-the-network).
+  [Fresh install](docs/fresh-install.md#5-first-boot-get-on-the-network).
 - **OS** — NixOS 26.11 (Zokor); the flake follows `nixos-26.11`.
 - **Apps** — the ISS tracker at <http://isstracker.home.arpa> and whoami at
   <http://whoami.home.arpa>; see [Services](docs/services.md).
@@ -69,15 +69,14 @@ it, because the ordering is the part that bites:
 
 1. `git clone` the flake in the installer, then `disko` the target disk — that
    step is destructive and rewrites the whole device.
-2. Prepare the secrets. Either pre-generate the host key on the target and
-   wrap `secrets/<host>.yaml` to it **before** installing, or skip that and
-   let `nixos-install` ask for a root password. The second path exists because
-   moving a 62-character age recipient to a machine with no mouse is worse
-   than typing a password at the console.
+2. Change nothing about the secrets yet. A host key does not exist until the
+   board boots, so they are wrapped afterwards; `nixos-install` asks for a root
+   password to cross that gap, because carrying a 62-character age recipient to
+   a machine with no mouse is worse than typing a password at the console.
 3. `nixos-install --flake .#<host>`, reboot.
-4. At the console, join Wi-Fi with `nmtui` — `ipv4Address` in `flake.nix` is
-   intent, and something on the host has to apply it. Then, from the
-   workstation, wrap the secrets to the key the disk actually has (the
+4. At the console, log in as `root` and join Wi-Fi with `nmtui` — `ipv4Address`
+   in `flake.nix` is intent, and something on the host has to apply it. Then,
+   from the workstation, wrap the secrets to the key the disk actually has (the
    `nuc122` anchor shown; substitute the host you are installing):
 
    ```bash
@@ -86,8 +85,7 @@ it, because the ordering is the part that bites:
    SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt nix run nixpkgs#sops -- updatekeys --yes secrets/nuc122.yaml
    ```
 
-5. `just deploy <host>`, then `ssh <host> 'sudo passwd -l root'` if step 2 set
-   a root password.
+5. `just deploy <host>`, then `ssh <host> 'sudo passwd -l root'`.
 
 Root SSH is **off** on purpose (`PermitRootLogin = "no"`,
 `AllowUsers = [ "manoj" ]` in `modules/base.nix`): a root password is a console

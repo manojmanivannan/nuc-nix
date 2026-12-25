@@ -152,9 +152,8 @@ The profile survives reboots and rebuilds, and Wi-Fi credentials stay out of
 the Nix store. `nmcli` needs a session, so a board with no cable and no working
 console password gets the same settings written straight into
 `/etc/NetworkManager/system-connections/` (root-owned, mode 0600) while the
-installer has its disk mounted — that is
-[step 4 of a fresh install](fresh-install.md#4-optional-wi-fi-on-the-disk-before-the-first-boot),
-and it is the only way a Wi-Fi-only board is reachable on its first boot.
+installer has its disk mounted — see
+[No cable](troubleshooting.md#no-cable-put-the-wi-fi-profile-on-the-disk).
 
 The two records have to agree: the flake says what the address should be, the
 profile is what takes effect, and Nix cannot check one against the other.

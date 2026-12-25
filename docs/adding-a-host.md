@@ -99,9 +99,7 @@ The address in `flake.nix` is documentation plus intent; something on the
 host has to apply it. Which one depends on how the board reaches the LAN. A
 freshly installed board has no profile at all and so comes up offline, which
 makes this the first thing to do after the reboot — at the console with
-`nmtui`, or by writing the profile before that reboot: see
-[First boot](fresh-install.md#6-first-boot-get-on-the-network) and
-[Wi-Fi on the disk](fresh-install.md#4-optional-wi-fi-on-the-disk-before-the-first-boot).
+`nmtui`, as in [First boot](fresh-install.md#5-first-boot-get-on-the-network).
 
 **Wi-Fi** — join the network once, find the profile name, then make the
 address manual on it:
@@ -180,46 +178,32 @@ key remains the way to edit either from the workstation. See
 ## 7. Fresh-host secrets bootstrap
 
 The host recipient is derived from `/etc/ssh/ssh_host_ed25519_key`, which the
-machine generates on its first boot. Until then there is nothing to encrypt
-to, so `just deploy` on a freshly installed board fails with
-`failed to decrypt` unless you plan for it. Pick one:
+machine generates on its first boot. Nothing can be encrypted to this host
+before that, so the file starts admin-only (step 6) and the gap is crossed from
+the console: install without `--no-root-passwd`, which makes `nixos-install`
+ask for a root password, and log in as `root` to get the board onto the
+network.
 
-**Install a first generation with a root password (default).** Change nothing
-about the secrets beforehand: install with
-`nixos-install --flake .#nuc123` — no `--no-root-passwd` — and log in at the
-console as `root` to get the board onto the network. Then derive the recipient
-from the running host over SSH, re-encrypt, and deploy; the deploy is what
-gives `manoj` its password and root can be locked again afterwards. Nothing
-has to be typed or copied at the console. The commands are
-[route A of the fresh install](fresh-install.md#route-a-let-the-machine-make-its-key-default).
-
-**Pre-generate the host key in the installer instead.** This is the only path
-where the *first* boot already has working secrets, at the cost of moving the
-62-character recipient to the workstation.
+Then, from the workstation, re-wrap the file to it. The recipient has to go
+into `.sops.yaml` twice — `- &nuc123 <recipient>` under `keys:`, and `*nuc123`
+in the nuc123 rule — and both edits happen here, where the value is on screen,
+rather than at the console:
 
 ```bash
-# The installer keeps nix-command and flakes off; `nix run` needs both.
-export NIX_CONFIG='experimental-features = nix-command flakes'
-sudo mkdir -p /mnt/etc/ssh     # the fresh root has no /etc yet
-sudo ssh-keygen -t ed25519 -f /mnt/etc/ssh/ssh_host_ed25519_key -N ''
-nix run nixpkgs#ssh-to-age < /mnt/etc/ssh/ssh_host_ed25519_key.pub
+new=$(ssh manoj@nuc123 'sudo cat /etc/ssh/ssh_host_ed25519_key.pub' | nix run nixpkgs#ssh-to-age)
+echo "$new"    # into .sops.yaml, both places, before the next line reads it
+SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt nix run nixpkgs#sops -- updatekeys --yes secrets/nuc123.yaml
+just deploy nuc123
+ssh manoj@nuc123 'sudo passwd -l root'
 ```
 
-Add that recipient as `&nuc123` in `.sops.yaml` and to the nuc123 rule
-(`sed` writes it without a copy — see
-[route B](fresh-install.md#route-b-pre-generate-the-host-key-and-wrap-the-file-first)),
-then re-encrypt **before** installing:
-
-```bash
-nix run nixpkgs#sops -- updatekeys secrets/nuc123.yaml
-```
-
-`updatekeys` has to decrypt the data key first, so run it where the admin key
-is available, and make sure the installer's checkout sees the new ciphertext
-(scp it, or push on the workstation and pull in the installer).
-
-Either way, finish by checking the file decrypts on the host itself — the
-command is in [Decrypt by hand](secrets.md#decrypt-by-hand-from-the-host).
+The deploy is what gives `manoj` its password, and root can be locked again
+afterwards; nothing had to be typed or copied at the console. Only the
+`.sops.yaml` edits and the re-wrapped file need committing. Step 3 of
+[Fresh install](fresh-install.md#3-secrets-for-the-first-boot) is the same
+procedure with the reasoning, and
+[Host reinstall or new SSH host key](secrets.md#host-reinstall-or-new-ssh-host-key)
+covers an existing host whose anchor is already in place.
 
 ## 8. Stage, check, install, deploy
 

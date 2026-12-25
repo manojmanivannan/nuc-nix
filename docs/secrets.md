@@ -154,28 +154,20 @@ with `failed to decrypt`. The complete checklist is in
 
 ### Fresh-host host-key ordering
 
-The recipient is derived from the SSH host key, and the machine generates
-that key on its first boot — which is also the first activation. There are
-two ways out, and one of them is much better:
+The recipient is derived from the SSH host key, and the machine generates that
+key on its first boot — which is also its first activation. Nothing can be
+encrypted to a host that does not exist yet, so the first generation is
+installed with a root password rather than with secrets:
 
-- **Pre-generate the key in the installer**, before `nixos-install`:
+1. Install without `--no-root-passwd`, so `nixos-install` asks for one.
+2. Log in at the console as `root` and get the board onto the network.
+3. From the workstation, derive the recipient over SSH, add it to `.sops.yaml`,
+   run `updatekeys`, and `just deploy` — the deploy is what gives `manoj` its
+   password, after which root can be locked again.
 
-  ```bash
-  # On a fresh root: the installer has nix-command/flakes off, and /etc/ssh
-  # does not exist until the install runs.
-  export NIX_CONFIG='experimental-features = nix-command flakes'
-  sudo mkdir -p /mnt/etc/ssh
-  sudo ssh-keygen -t ed25519 -f /mnt/etc/ssh/ssh_host_ed25519_key -N ''
-  nix run nixpkgs#ssh-to-age < /mnt/etc/ssh/ssh_host_ed25519_key.pub
-  ```
-
-  Add the recipient and `updatekeys` before installing, and the first boot
-  decrypts normally. [Fresh install](fresh-install.md) puts this step in
-  order.
-- **Install a first generation without secrets**, then derive the key,
-  re-encrypt and deploy. The account's password comes from the same module,
-  so that generation needs a temporary `initialPassword` for `manoj`. Keep
-  this for recovery rather than as the normal path.
+Nothing is typed or copied at the console, because the host key is read over
+SSH from the workstation.
+[Fresh install](fresh-install.md#3-secrets-for-the-first-boot) has the commands.
 
 ## Decrypt by hand from the host
 

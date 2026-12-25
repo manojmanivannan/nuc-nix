@@ -83,11 +83,12 @@ domain, address and gateway, and the profile is expected to match. Only the
 passphrase, and the act of applying the manual address to the profile, stay
 outside Nix.
 
-The same profile can be written into `/mnt` before the first boot, which is
-how a board with no cable gets on the network at all — and the only way in
-when the console password did not decrypt either
-([step 4](fresh-install.md#4-optional-wi-fi-on-the-disk-before-the-first-boot),
-[troubleshooting](troubleshooting.md#no-cable-put-the-wi-fi-profile-on-the-disk)).
+The same profile can be written into `/mnt` from the installer USB, which is
+the way back in when the console password did not decrypt and there is no
+cable — see
+[troubleshooting](troubleshooting.md#no-cable-put-the-wi-fi-profile-on-the-disk).
+A normal install does not need it: `nmtui` at the console writes the profile
+([step 5](fresh-install.md#5-first-boot-get-on-the-network)).
 
 ## Passwordless sudo
 
