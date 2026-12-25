@@ -161,7 +161,11 @@ two ways out, and one of them is much better:
 - **Pre-generate the key in the installer**, before `nixos-install`:
 
   ```bash
-  ssh-keygen -t ed25519 -f /mnt/etc/ssh/ssh_host_ed25519_key -N ''
+  # On a fresh root: the installer has nix-command/flakes off, and /etc/ssh
+  # does not exist until the install runs.
+  export NIX_CONFIG='experimental-features = nix-command flakes'
+  sudo mkdir -p /mnt/etc/ssh
+  sudo ssh-keygen -t ed25519 -f /mnt/etc/ssh/ssh_host_ed25519_key -N ''
   nix run nixpkgs#ssh-to-age < /mnt/etc/ssh/ssh_host_ed25519_key.pub
   ```
 

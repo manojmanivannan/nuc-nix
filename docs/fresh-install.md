@@ -64,10 +64,18 @@ and `nvme0n1p2` is swap before moving on.
 
 Secrets are encrypted to the host's SSH host key, and a machine makes that
 key on first boot — which is also the first activation. Generate it in the
-installer instead, so the first boot already has working secrets:
+installer instead, so the first boot already has working secrets.
 
-A freshly mounted root has no `/etc` yet — it is created by the install, which
-has not happened — so make the directory first. Check `/mnt` is really the
+The installer keeps Nix's experimental features off, which the rest of this
+step needs (`nix run` with a `#` installable). Turn them on once for the shell;
+`nixos-install` in step 4 enables them itself:
+
+```bash
+export NIX_CONFIG='experimental-features = nix-command flakes'
+```
+
+A freshly mounted root has no `/etc` yet — the install creates it, and that
+runs after this step — so make the directory first. Check `/mnt` is really the
 target disk before writing to it; on an unmounted `/mnt` the key would land on
 the installer's own filesystem and be lost:
 
@@ -78,8 +86,9 @@ sudo ssh-keygen -t ed25519 -f /mnt/etc/ssh/ssh_host_ed25519_key -N ''
 nix run nixpkgs#ssh-to-age < /mnt/etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-Without the `mkdir`, `ssh-keygen` fails at the last step with
-`Saving key ... failed: No such file or directory`.
+Skipping the `mkdir` fails at the end of `ssh-keygen` with
+`Saving key ... failed: No such file or directory`, and skipping the export
+fails the `nix run` with `experimental Nix feature 'nix-command' is disabled`.
 
 Add the printed recipient to the host's entry under `keys:` in `.sops.yaml`
 and to its `creation_rules` rule, then re-encrypt **before** installing:
