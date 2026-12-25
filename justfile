@@ -1,27 +1,30 @@
-# nuc121 operations. `just --list` shows these with their comments.
+# Homelab operations for the NUC boards. `just --list` shows these with their
+# comments. Every recipe that targets a machine takes the host as a parameter
+# that defaults to nuc121, so `just deploy` still means nuc121 and
+# `just deploy nuc122` targets the second board.
 #
 # Deploys build and activate on the host: the NUC already holds the 26.11
 # store, so `--build-host` is faster than building on the workstation.
 # `--elevate=sudo` needs nixos-rebuild-ng >= 27; an older client takes
 # `--use-remote-sudo` instead.
 
-host := "manoj@nuc121"
+host := "nuc121"
 image := "ghcr.io/manojmanivannan/liveisstracker-streamlit:latest"
 
-# Build and activate on the host, then pull the newest tracker image
-deploy:
-    nixos-rebuild switch --flake .#nuc121 --build-host {{host}} --target-host {{host}} --elevate=sudo
-    {{just_executable()}} refresh
+# Build and activate on the host, then refresh the tracker if it runs one
+deploy h=host:
+    nixos-rebuild switch --flake .#{{h}} --build-host manoj@{{h}} --target-host manoj@{{h}} --elevate=sudo
+    {{just_executable()}} refresh {{h}}
 
-# Pull the latest tracker image and restart the container (no rebuild)
-refresh:
-    ssh {{host}} 'docker pull {{image}} && sudo systemctl restart docker-iss-tracker'
+# Pull the latest tracker image and restart the container (no rebuild); a host without the tracker is a no-op
+refresh h=host:
+    ssh manoj@{{h}} 'if systemctl cat docker-iss-tracker.service >/dev/null 2>&1; then docker pull {{image}} && sudo systemctl restart docker-iss-tracker; else echo "no iss-tracker on {{h}}; nothing to refresh"; fi'
 
 # Evaluate the whole system without building anything
-check:
-    nix eval .#nixosConfigurations.nuc121.config.system.build.toplevel.drvPath
+check h=host:
+    nix eval .#nixosConfigurations.{{h}}.config.system.build.toplevel.drvPath
 
-# Eval-only access checks (no Linux build needed)
+# Eval-only access checks for every host in the flake (no Linux build needed)
 test:
     nix eval --impure --json --expr 'import ./tests/access.nix {}'
 
@@ -29,6 +32,6 @@ test:
 update:
     nix flake update
 
-# Edit the encrypted secrets (sops comes from nixpkgs; admin key in .sops.yaml)
-secrets:
-    nix run nixpkgs#sops -- secrets/nuc121.yaml
+# Edit the encrypted secrets for one host (sops from nixpkgs; admin key in .sops.yaml)
+secrets h=host:
+    nix run nixpkgs#sops -- secrets/{{h}}.yaml

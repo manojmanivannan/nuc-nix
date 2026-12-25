@@ -2,9 +2,21 @@
 
 Why the setup looks the way it does, and what is deliberately missing.
 
+## Hosts are data, policy is shared
+
+A machine's identity — its name, hostname, domain, ingress domain, address,
+gateway and disk — is data in the `hosts` list in `flake.nix`, passed to that
+host's configuration as `specialArgs`. The policy every board obeys (the
+`manoj` account, SSH, locales, nix settings, housekeeping) lives in
+`modules/base.nix`; what the NUC7i7BNH board itself provides lives in
+`modules/nuc7i7bnh.nix`. `hosts/<name>/configuration.nix` is deliberately
+thin: module imports, its boot disk, its `stateVersion` and its services. A
+second identical board is an entry in that list, not a copy of the first
+board's configuration, so the two cannot drift.
+
 ## Build on the target
 
-The workstation is x86_64 Linux and could build locally, but the NUC already
+The workstation is x86_64 Linux and could build locally, but each NUC already
 holds the 26.11 store, so `--build-host` keeps deploys fast and independent of
 the workstation's store. The container image is not built by Nix at all: it is
 published from the app repo, where its Dockerfile and pinned requirements
@@ -21,34 +33,55 @@ needs a firewall entry.
 
 ## Names
 
-Pi-hole is exact-match only, so the whole `home.arpa` zone is answered by one
-dnsmasq `address=` line, and nginx's `Host` header does the per-app routing.
-That splits the problem cleanly: DNS needs one record for all time, and the
-catch-all vhost makes an unknown name obviously wrong instead of silently
-serving an app. Details in [Networking and names](networking.md).
+Pi-hole's Local DNS table is exact-match only, so the wildcard that answers the
+whole `home.arpa` namespace comes from a dnsmasq `address=` line, and nginx's
+`Host` header does the per-app routing. That splits the problem cleanly: the
+default host needs one DNS record for all time, and the catch-all vhost makes
+an unknown name obviously wrong instead of silently serving an app.
+
+The namespace is shared. Every host declares `domain = "home.arpa"`, so apps
+are `<app>.home.arpa` on both boards and nothing in the name says which machine
+serves one. DNS carries that: `nuc121` keeps the wildcard, and each app on
+another host gets one exact `dns.hosts` record, which dnsmasq answers before
+the wildcard.
+
+The alternative was a per-host suffix (`nuc122.home.arpa`) — one Pi-hole line
+per host instead of one per app. It was rejected because it puts a hostname in
+every URL, creates two namespaces to remember, and renames the service if it
+ever moves to another board. With two hosts and a handful of apps, the per-app
+record is the smaller thing to maintain.
+
+One consequence to guard: because the suffix is shared, an app name may be
+declared on only one host. A duplicate would be answered by whichever host DNS
+points at, so the other copy would look installed and be unreachable;
+`tests/access.nix` fails the build on a duplicate instead. Details in
+[Networking and names](networking.md#dns-one-wildcard-plus-one-record-per-app).
 
 ## Legacy BIOS
 
-The NUC has no `/sys/firmware/efi`, so GRUB owns `/dev/nvme0n1` and the disk
-uses an msdos disklabel. Switching to systemd-boot or GPT would need a
-repartition — see [Fresh install](fresh-install.md).
+The NUC7i7BNH boards have no `/sys/firmware/efi`, so GRUB owns the host's
+`diskDevice` (both use `/dev/nvme0n1`) and the disk uses an msdos disklabel.
+Switching to systemd-boot or GPT would need a repartition — see
+[Fresh install](fresh-install.md).
 
 ## Secrets
 
 Encrypting to the host's SSH host key means nothing readable by the host lives
-in git, and no separate age key has to be installed on the host. The cost is
-that a host-key change requires re-encrypting — see
+in git, and no separate age key has to be installed on the host. One file per
+host means a board can decrypt only its own secrets; the cost is that a
+host-key change requires re-encrypting that host's file — see
 [Secrets](secrets.md#host-reinstall-or-new-ssh-host-key).
 
 ## WiFi credentials stay out of the store
 
-The static address lives on the NetworkManager profile `toob-CB70F8`, applied
-imperatively with `nmcli`; the command is recorded in
+The static address lives on a NetworkManager profile on the host (`toob-CB70F8`
+on `nuc121`), applied imperatively with `nmcli`; the command is recorded in
 [Networking and names](networking.md#the-nuc-itself). It survives reboots and
-rebuilds, and the Wi-Fi passphrase never enters the Nix store. The host is
+rebuilds, and the Wi-Fi passphrase never enters the Nix store. Each host is
 still described in one place: `flake.nix` declares its hostname, domain,
-address and gateway, and the profile is expected to match. Only the passphrase,
-and the act of applying the manual address to the profile, stay outside Nix.
+ingress domain, address and gateway, and the profile is expected to match.
+Only the passphrase, and the act of applying the manual address to the
+profile, stay outside Nix.
 
 ## Passwordless sudo
 
@@ -57,20 +90,21 @@ trusted user. See [Remote access](access.md#passwordless-sudo).
 
 ## Docker without sudo means root-equivalent
 
-`manoj` is in the `docker` group, so the CLI works on the root daemon with no
-`sudo`. That group can bind-mount `/` and start a privileged container, so it
-is equivalent to `wheel`. Membership is for inspecting the system-managed
-container (`docker ps`, `docker logs`, `docker images`), not for running
-workloads that should be declared in Nix. Group membership applies to new
-login sessions, so it takes effect on the next SSH connection after the
-switch.
+On a host that runs a container, `manoj` is in the `docker` group, so the CLI
+works on the root daemon with no `sudo`. That group can bind-mount `/` and
+start a privileged container, so it is equivalent to `wheel`. Membership is
+for inspecting the system-managed container (`docker ps`, `docker logs`,
+`docker images`), not for running workloads that should be declared in Nix.
+The module that enables Docker grants the group, so a host that runs no
+container does not carry it. Group membership applies to new login sessions,
+so it takes effect on the next SSH connection after the switch.
 
 `just refresh` relies on this: `docker pull` runs unprivileged, and only the
 systemd restart uses `sudo`.
 
 ## Not included
 
-Deliberately absent, because they cost more than they buy on one host:
+Deliberately absent, because they cost more than they buy at this scale:
 `deploy-rs`/`colmena`, `cloudflared`, `nixos-hardware` (its
 `intel-nuc-7i3bnb` profile only adds thermald and fstrim, both covered here),
 and `system.autoUpgrade`.

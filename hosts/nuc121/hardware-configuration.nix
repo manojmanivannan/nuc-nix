@@ -13,8 +13,8 @@
   boot.kernelModules = [ "kvm-intel" ];
   boot.extraModulePackages = [ ];
 
-  # fileSystems and swapDevices are declared by hosts/nuc121/disko.nix (disko
-  # module); keeping the generated ones here would conflict on eval.
+  # fileSystems and swapDevices are declared by modules/disko-legacy-bios.nix
+  # (disko module); keeping the generated ones here would conflict on eval.
 
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
   hardware.cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;

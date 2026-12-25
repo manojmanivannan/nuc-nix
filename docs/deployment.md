@@ -13,9 +13,9 @@ On the workstation:
 - `just` — if it is not installed, prefix any recipe with
   `nix run nixpkgs#just --`, or install it once with
   `nix profile add nixpkgs#just`.
-- `sops` — likewise not installed; `just secrets` runs it through nixpkgs.
-- SSH access to `manoj@nuc121` with a key listed in
-  `hosts/nuc121/configuration.nix`.
+- `sops` — likewise not installed; `just secrets <host>` runs it through
+  nixpkgs.
+- SSH access to `manoj@<host>` with a key listed in `modules/base.nix`.
 
 On the host, nothing needs preparing: `manoj` is in
 `nix.settings.trusted-users`, which is what lets a non-root user build and
@@ -24,11 +24,17 @@ needed to pull the container image.
 
 ## What `just deploy` does
 
+Every recipe that targets a machine takes the host name. It defaults to
+`nuc121`, so `just deploy` and `just deploy nuc121` are the same; name the
+host when you mean the other board:
+
 ```bash
-just deploy
+just deploy nuc121
+# or
+just deploy nuc122
 ```
 
-expands to:
+For `nuc121` it expands to:
 
 ```bash
 nixos-rebuild switch \
@@ -40,44 +46,52 @@ ssh manoj@nuc121 \
   'docker pull ghcr.io/manojmanivannan/liveisstracker-streamlit:latest && sudo systemctl restart docker-iss-tracker'
 ```
 
+The host name is substituted everywhere above. The final pull-and-restart
+step belongs to the tracker; on a host that runs none, the switch is the
+whole deploy.
+
 - `--build-host` copies the flake to the NUC and builds the system there. The
   container image is **not** built here — it comes from GHCR.
 - `--target-host` runs activation there over SSH.
 - `--elevate=sudo` wraps activation in sudo, which is passwordless for `wheel`
-  on this host.
+  on these hosts.
 
-The final `pull` runs before the restart, so a failed pull leaves the
-previously running container alone. `docker pull` runs without `sudo` because
-`manoj` is in the `docker` group; only the systemd restart still needs root.
-That group is root-equivalent — see [Design notes](design.md#docker-without-sudo-means-root-equivalent).
+On `nuc121`, the final `pull` runs before the restart, so a failed pull leaves
+the previously running container alone. `docker pull` runs without `sudo`
+because `manoj` is in the `docker` group; only the systemd restart still needs
+root. That group is root-equivalent — see
+[Design notes](design.md#docker-without-sudo-means-root-equivalent).
 
-This is equivalent to the older `rebuild-nixos .#nuc121` wrapper. Do **not**
-run it under `sudo` on the workstation: it is unnecessary, and `sudo`'s
+This is equivalent to the older `rebuild-nixos` wrapper. Do **not** run it
+under `sudo` on the workstation: it is unnecessary, and `sudo`'s
 `secure_path` will not find the binary.
 
-A deploy does not touch Pi-hole. Its `home.arpa` wildcard lives on the
-Raspberry Pi and is set there once — see
-[Networking and names](networking.md#dns-one-pihole-wildcard).
+A deploy does not touch Pi-hole. The `address=` line and the per-app
+`dns.hosts` records live on the Raspberry Pi and are set there by hand — see
+[Networking and names](networking.md#dns-one-wildcard-plus-one-record-per-app).
 
 ## Check before deploying
 
-Evaluate the whole system, including all `assertions`, without building or
+Evaluate one host's system, including all `assertions`, without building or
 touching the host:
 
 ```bash
-just check
+just check nuc121
 # same as
 nix eval .#nixosConfigurations.nuc121.config.system.build.toplevel.drvPath
 ```
 
-Build remotely without activating:
+`check` takes the host like every other recipe; run it once per host you mean
+to deploy. Build remotely without activating:
 
 ```bash
 nixos-rebuild build --flake .#nuc121 --build-host manoj@nuc121
 ```
 
-Run the eval-only access checks (nothing is built) — these are described in
-[Remote access](access.md#access-checks):
+Run the eval-only access checks (nothing is built). Unlike the others this
+evaluates **every** host in the flake — the SSH/user policy is checked
+everywhere, and the ingress checks only where nginx is enabled. They are
+described in [Remote access](access.md#access-checks):
 
 ```bash
 just test
@@ -89,6 +103,9 @@ New files must be visible to the flake. A git repository is copied by its
 index, so `git add` (or commit) any new module before evaluating.
 
 ## Verify a deploy
+
+The commands below assume `nuc121`, the host most deploys target; substitute
+the host you deployed.
 
 ```bash
 # health
@@ -109,19 +126,22 @@ ssh -o BatchMode=yes manoj@nuc121 true
 
 If that fails, do not close the session you already have.
 
-From the workstation, check the app path end to end:
+From the workstation, check `nuc121`'s app path end to end:
 
 ```bash
 dig +short isstracker.home.arpa @192.168.1.223   # -> 192.168.1.121
 curl -sI http://isstracker.home.arpa             # -> HTTP/1.1 200
 ```
 
+A host that serves no apps has nothing at port 80 to curl; the health and
+SSH checks above are the whole verification there.
+
 ## If a switch fails mid-way
 
 A failed switch can leave its transient unit loaded (not just failed), and the
 next deploy then dies with "Unit nixos-rebuild-switch-to-configuration was
-already loaded or has a fragment file". Clear the leftover before
-redeploying:
+already loaded or has a fragment file". Clear the leftover on the same host
+(shown for `nuc121`) before redeploying:
 
 ```bash
 ssh manoj@nuc121 'sudo systemctl stop nixos-rebuild-switch-to-configuration.service; sudo systemctl reset-failed nixos-rebuild-switch-to-configuration.service'
@@ -129,7 +149,8 @@ ssh manoj@nuc121 'sudo systemctl stop nixos-rebuild-switch-to-configuration.serv
 
 ## Rolling back
 
-The previous generation stays bootable. Either roll back in place:
+The previous generation stays bootable. Either roll back in place (each host
+keeps its own generations; the example is `nuc121`):
 
 ```bash
 ssh manoj@nuc121 'sudo nixos-rebuild switch --rollback'
@@ -144,7 +165,8 @@ If you are locked out rather than merely broken, see
 ## Rebooting
 
 A switch activates the configuration immediately but does not change the
-running kernel. Reboot when the kernel or initrd changed:
+running kernel. Reboot the host you switched when the kernel or initrd
+changed (`nuc121` below):
 
 ```bash
 ssh manoj@nuc121 'sudo reboot'
@@ -164,8 +186,9 @@ just update               # nix flake update — every input
 nix flake update nixpkgs  # just nixpkgs
 ```
 
-Then `just check` and `just deploy`. The flake pins everything in
-`flake.lock`; hosts do not track channels.
+Then check and deploy each host: `just check nuc121 && just deploy nuc121`,
+and the same for any other board. `flake.lock` is shared, so one update moves
+every host; hosts do not track channels.
 
 ### Release line
 
@@ -176,9 +199,10 @@ To move to the next release:
 
 1. Change `nixpkgs.url` in `flake.nix`.
 2. `nix flake update nixpkgs`.
-3. `just check`, then `just deploy` on its own, so a failure is easy to
-   attribute.
+3. Check and deploy one host at a time, so a failure is easy to attribute.
 
-Keep `system.stateVersion = "26.05"`. It gates data migrations and does not
-follow the nixpkgs branch. A deploy does not switch the running kernel;
-after a kernel bump, reboot as described [above](#rebooting).
+Keep each host's `system.stateVersion` as it was installed. It gates data
+migrations and does not follow the nixpkgs branch: `nuc121` stays on `26.05`
+because that is the release it was provisioned with, while `nuc122` started
+on `26.11`. A deploy does not switch the running kernel; after a kernel bump,
+reboot as described [above](#rebooting).

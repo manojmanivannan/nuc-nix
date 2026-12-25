@@ -1,37 +1,36 @@
 # Networking and names
 
-Every service on the host is reached by name on port 80. That path has three
-parts, and they have to agree:
+Every service on a host is reached by name on port 80. The names are flat —
+`<app>.home.arpa` — with no host in them, so DNS alone decides which machine
+answers:
 
 ```
-LAN client ──DNS──▶ Pi-hole (192.168.1.223)     *.home.arpa ──▶ 192.168.1.121
-                                                                      │
-workstation ──ssh──▶ nuc121 (192.168.1.121)                         nginx :80
-                                                                      │ Host header
-                                                          ┌───────────┴───────────┐
-                                                          ▼                       ▼
-                                                  isstracker vhost          `_` catch-all
-                                                          │
-                                                  127.0.0.1:8501 (container)
+                          ┌─ isstracker.home.arpa ─▶ 192.168.1.121 ─▶ nginx :80 ─▶ 127.0.0.1:8501
+LAN client ──DNS──▶ Pi-hole
+                          └─ whoami.home.arpa     ─▶ 192.168.1.122 ─▶ nginx :80 ─▶ 127.0.0.1:8080
 ```
 
-1. **Pi-hole** answers every name under `home.arpa` with the NUC's address.
-2. **The router** hands Pi-hole out as the DNS server over DHCP.
-3. **nginx** on the NUC picks the vhost from the `Host` header.
+Three parts have to agree: Pi-hole's answer for the name, a vhost for that
+name on the host the answer points at, and the loopback port the container
+publishes on. Only the last two are managed by this flake. A deploy never
+touches Pi-hole or the router.
 
-Only the nginx side is managed by this flake. A deploy never touches Pi-hole
-or the router.
-
-## DNS: one Pi-hole wildcard
+## DNS: one wildcard plus one record per app
 
 Pi-hole runs on a **separate Raspberry Pi** and is not managed by this flake.
-It is the LAN resolver and the source of the local names; the NUC is only a
-client.
+It is the LAN resolver and the source of the local names; the NUCs are only
+clients.
 
-Its Local DNS records are exact-match only: the table has no wildcard or regex
-field, and Pi-hole's regex engine applies to blocking decisions, not to the
-addresses it returns. Use dnsmasq's `address=` directive instead, which
-answers a name and everything under it:
+Two kinds of entry are used, and dnsmasq checks them in this order:
+
+- **Named records** (`dns.hosts`, hosts-file form) answer one exact name and
+  override everything else for it.
+- **`address=` lines** answer a name *and everything under it*. A more
+  specific domain beats a less specific one.
+
+Pi-hole's Local DNS table is exact-match only — no wildcard or regex field —
+because its regex engine applies to blocking decisions, not to the addresses
+it returns. So the wildcard comes from dnsmasq's `address=` directive:
 
 ```bash
 # On the Raspberry Pi. This replaces the whole list, so pass every line.
@@ -39,23 +38,60 @@ sudo pihole-FTL --config misc.dnsmasq_lines \
   '["address=/home.arpa/192.168.1.121"]'
 ```
 
-The same key exists in Settings → All settings → Misc → `dnsmasq_lines` and in
-`/etc/pihole/pihole.toml` (`[misc] dnsmasq_lines`).
+That one line makes `nuc121` the default for the whole namespace: every name
+that is not recorded separately — including names of apps it gains later —
+resolves to `192.168.1.121`, where nginx picks the vhost from the `Host`
+header. An app on `nuc121` therefore needs no DNS change at all.
 
-One line covers every current and future app, because nginx selects the vhost
-from the `Host` header; DNS never needs the individual names. The trade-off is
-that a typo also resolves: an undefined name under `home.arpa` returns this
-host instead of failing with NXDOMAIN. nginx then answers with its catch-all
-page (`_` in `modules/reverse-proxy.nix`), which lists the real app names — so
-`demo.home.arpa` does **not** fall through to the dashboard the way it would
-with no default server.
+Anything served by another host needs its own record, because nothing in the
+name says it lives elsewhere:
+
+```bash
+# On the Raspberry Pi. dns.hosts is an array of hosts-file lines:
+# "IP HOSTNAME [HOSTNAME ...]".
+sudo pihole-FTL --config dns.hosts \
+  '["192.168.1.122 whoami.home.arpa"]'
+```
+
+The first name on the line is what reverse lookups for that address answer
+with, so list the host's own name first if that matters to you
+(`"192.168.1.122 nuc122.home.arpa whoami.home.arpa"`); the address lookups work
+for every name on the line either way.
+
+Reading either key back prints it in a TOML-ish form, `[ address=/home.arpa/192.168.1.121 ]`
+or `[ 192.168.1.122 whoami.home.arpa ]`, while the setter takes a JSON array.
+Copy the entries, not the brackets.
+
+Both keys also exist in Settings → All settings → Misc & DNS and in
+`/etc/pihole/pihole.toml` (`[misc] dnsmasq_lines`, `[dns] hosts`).
+
+The trade-offs run in opposite directions:
+
+- Names on the default host are free and can never be forgotten.
+- A name on any other host is one line of Pi-hole config, and forgetting it is
+  the failure mode: the wildcard sends the name to `nuc121`, whose catch-all
+  page (`_` in `modules/reverse-proxy.nix`) lists what *it* serves, so the app
+  looks missing rather than misdirected.
+- A typo also resolves: an undefined name under `home.arpa` returns the
+  default host instead of failing with NXDOMAIN. The catch-all page makes that
+  visible, so `demo.home.arpa` does **not** fall through to the dashboard the
+  way it would with no default server.
+
+Because the namespace is flat, an app name may be declared on only one host.
+Two hosts claiming `whoami.home.arpa` would leave one of them unreachable and
+the mistake would show up as the wrong page, so `tests/access.nix` fails the
+build if any name is declared twice.
 
 ### Verify DNS
 
 ```bash
-dig +short isstracker.home.arpa @192.168.1.223   # -> 192.168.1.121
-dig +short anything.home.arpa   @192.168.1.223   # -> 192.168.1.121
+dig +short isstracker.home.arpa @192.168.1.223   # -> 192.168.1.121 (wildcard)
+dig +short whoami.home.arpa     @192.168.1.223   # -> 192.168.1.122 (named record)
+dig +short anything.home.arpa   @192.168.1.223   # -> 192.168.1.121 (wildcard)
 ```
+
+If a name for a second host comes back as `192.168.1.121`, its `dns.hosts`
+entry is missing.
 
 ## The router
 
@@ -71,8 +107,8 @@ Pi-hole's own DHCP server.
 
 ## The NUC itself
 
-The host's name, domain, address and gateway are declared once, on its entry in
-the `hosts` list in `flake.nix`:
+Each host's name, domain, address, gateway and disk are declared once, on its
+entry in the `hosts` list in `flake.nix`:
 
 ```nix
 {
@@ -81,14 +117,26 @@ the `hosts` list in `flake.nix`:
   domain = "home.arpa";
   ipv4Address = "192.168.1.121";
   defaultGateway = "192.168.1.1";
+  diskDevice = "/dev/nvme0n1";
+}
+{
+  name = "nuc122";
+  hostname = "nuc122";
+  domain = "home.arpa";          # same suffix: the namespace is shared
+  ipv4Address = "192.168.1.122";
+  defaultGateway = "192.168.1.1";
+  diskDevice = "/dev/nvme0n1";
 }
 ```
 
 `hostname` and `domain` are applied by Nix (`networking.hostName`,
-`networking.domain`). The address is not: the NUC reaches the LAN over Wi-Fi
-(`wlp58s0`), which NetworkManager owns, and setting the address from Nix would
-mean putting the Wi-Fi passphrase in the store. Instead the NetworkManager
-profile `toob-CB70F8` carries it, applied imperatively:
+`networking.domain`), and `domain` is also the suffix nginx builds its vhosts
+from — there is one value, not two. The address is not applied by Nix: the
+NUCs reach the LAN over Wi-Fi (`wlp58s0`), which NetworkManager owns, and
+setting the address from Nix would mean putting the Wi-Fi passphrase in the
+store. Instead a NetworkManager profile on each host carries its address,
+applied imperatively — `toob-CB70F8` on `nuc121`, shown here. Find another
+board's profile name with `nmcli con show`:
 
 ```bash
 nmcli con mod toob-CB70F8 \
@@ -103,26 +151,29 @@ nmcli con up toob-CB70F8
 The profile survives reboots and rebuilds, and Wi-Fi credentials stay out of
 the Nix store. The two records have to agree: the flake says what the address
 should be, the profile is what takes effect, and Nix cannot check one against
-the other. Re-run the command when the `hosts` entry changes.
+the other. Re-run the command when the `hosts` entry changes. A wired board
+can carry its address declaratively instead, since there is no passphrase to
+protect — see [Adding a host](adding-a-host.md#5-give-it-a-static-address).
 
 Because the static address skips DHCP, the router's DNS setting never reaches
-this host; the profile's `ipv4.dns` is the only place its resolver is set
+these hosts; the profile's `ipv4.dns` is the only place the resolver is set
 (Pi-hole first, router as a fallback).
 
 ## mDNS fallback
 
-The NUC also publishes `nuc121.local` over mDNS (Avahi). It needs neither
-Pi-hole nor the router, and is a useful fallback for SSH when DNS is broken.
+Each host also publishes `<hostname>.local` over mDNS (Avahi) — `nuc121.local`,
+`nuc122.local`. It needs neither Pi-hole nor the router, and is a useful
+fallback for SSH when DNS is broken.
 
 ## HTTP ingress with nginx
 
-`modules/reverse-proxy.nix` holds the whole ingress policy in one table:
+`modules/reverse-proxy.nix` holds the ingress policy in one table, filled in
+by each host's `configuration.nix`:
 
 ```nix
-apps = {
-  isstracker = 8501;
-  # demo = 5173;
-};
+# hosts/nuc121/configuration.nix
+homelab.ingress.apps.isstracker = 8501;
+# homelab.ingress.apps.demo = 5173;
 ```
 
 Each entry generates a vhost `<name>.<domain>` that proxies to
@@ -135,18 +186,41 @@ nginx is a native service, so unlike Docker's published ports it is subject to
 the NixOS firewall. Port 80 is added to `allowedTCPPorts` by the module; it is
 the only open port.
 
+### One flat namespace
+
+Every host uses `domain = "home.arpa"`, so apps are `<app>.home.arpa`
+everywhere and the DNS record is the only thing that says which machine serves
+them. This keeps names short (`whoami.home.arpa`, not
+`whoami.nuc122.home.arpa`), keeps them stable if a service later moves to
+another host, and leaves room for TLS or a single entry point later without
+renaming anything.
+
+The cost is that DNS entries are per app rather than per host: the default
+host keeps a wildcard, every other host needs one named record per app. The
+alternative — a per-host suffix such as `nuc122.home.arpa` — buys one DNS line
+per host instead, at the price of a suffix in every URL and a second namespace
+to remember. With two hosts and a handful of apps, the per-app record is the
+smaller thing to maintain.
+
+A host that serves nothing needs no record at all; its `<hostname>.local` mDNS
+name is enough.
+
 ### Adding an app
 
-To add one:
+To add one on a host:
 
 1. Publish its container on **loopback** —
    `ports = [ "127.0.0.1:<port>:<port>" ]`. Docker's DNAT rules bypass the
    NixOS firewall, so `0.0.0.0` publishing would expose the port directly.
-2. Add `<name> = <port>;` to `apps`.
+2. Set `homelab.ingress.apps.<name> = <port>;` in that host's
+   `configuration.nix` (a host serving its first app also imports
+   `modules/reverse-proxy.nix`).
+3. Make the name resolve to that host: nothing to do on `nuc121`, whose
+   wildcard already answers every name; on any other host, add one `dns.hosts`
+   record (above).
 
-That is the whole change. The `home.arpa` wildcard already answers any name,
-the catch-all page picks the new name up on the next switch, and every app
-shares nginx on port 80, so neither Pi-hole nor the firewall needs editing.
+The port 80 vhost, the firewall and the catch-all page follow from step 2, so a
+deploy is all that is left.
 
 ## Why `home.arpa`
 
