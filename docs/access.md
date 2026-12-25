@@ -42,8 +42,11 @@ remote-access surface: the sshd settings above, and that `manoj` has a key
 and a sops-managed password. Checks for an optional service run only on hosts
 that enable it — on a host running the tracker, that the container is
 reachable only through nginx and that the ingress vhost and catch-all exist;
-on a host running nginx, that port 80 is open. That way `nuc122`, which runs
-nothing yet, only has to satisfy the shared policy.
+on a host running nginx, that port 80 is open, and — when `homelab.tls.enable`
+is set — that 443 is open too. The TLS checks also require every app vhost to
+force HTTPS and request a certificate, the `_` vhost to refuse the handshake,
+the ACME server to point at the private CA, and the CA's root to be in the
+trust store. A host that serves nothing only has to satisfy the shared policy.
 
 ```bash
 just test

@@ -1,13 +1,13 @@
 # Networking and names
 
-Every service on a host is reached by name on port 80. The names are flat —
-`<app>.home.arpa` — with no host in them, so DNS alone decides which machine
-answers:
+Every service on a host is reached by name over HTTPS on 443, with port 80
+redirecting to it. The names are flat — `<app>.home.arpa` — with no host in
+them, so DNS alone decides which machine answers:
 
 ```
-                          ┌─ isstracker.home.arpa ─▶ 192.168.1.121 ─▶ nginx :80 ─▶ 127.0.0.1:8501
+                          ┌─ isstracker.home.arpa ─▶ 192.168.1.121 ─▶ nginx :443 ─▶ 127.0.0.1:8501
 LAN client ──DNS──▶ Pi-hole
-                          └─ whoami.home.arpa     ─▶ 192.168.1.122 ─▶ nginx :80 ─▶ 127.0.0.1:8080
+                          └─ whoami.home.arpa     ─▶ 192.168.1.122 ─▶ nginx :443 ─▶ 127.0.0.1:8080
 ```
 
 Three parts have to agree: Pi-hole's answer for the name, a vhost for that
@@ -49,9 +49,10 @@ name says it lives elsewhere:
 ```bash
 # On the Raspberry Pi. dns.hosts is an array of hosts-file lines,
 # "IP HOSTNAME [HOSTNAME ...]", and the setter replaces the whole array,
-# so pass every line:
+# so pass every line. The first line gives the CA its own name: the
+# `address=/home.arpa/` wildcard would otherwise send it to nuc121.
 sudo pihole-FTL --config dns.hosts \
-  '["192.168.1.122 whoami.home.arpa mealplanner.home.arpa"]'
+  '["192.168.1.223 ca.home.arpa", "192.168.1.122 nuc122.home.arpa whoami.home.arpa mealplanner.home.arpa"]'
 ```
 
 The first name on the line is what reverse lookups for that address answer
@@ -59,10 +60,15 @@ with, so list the host's own name first if that matters to you
 (`"192.168.1.122 nuc122.home.arpa whoami.home.arpa"`); the address lookups work
 for every name on the line either way.
 
+`ca.home.arpa` needs an exact record because it is not an app on the wildcard
+host: step-ca listens on the Pi at `192.168.1.223:9000`, and a wildcard answer
+would point ACME clients at nginx on `nuc121`, where nothing speaks ACME. That
+one record is what makes `https://ca.home.arpa:9000` work from a NUC — see
+[HTTPS and certificates](tls.md).
+
 Reading either key back prints it in a TOML-ish form,
-`[ address=/home.arpa/192.168.1.121 ]` or
-`[ 192.168.1.122 whoami.home.arpa mealplanner.home.arpa ]`, while the setter
-takes a JSON array. Copy the entries, not the brackets.
+`[ address=/home.arpa/192.168.1.121 ]` or the `dns.hosts` lines in brackets,
+while the setter takes a JSON array. Copy the entries, not the brackets.
 
 Both keys also exist in Settings → All settings → Misc & DNS and in
 `/etc/pihole/pihole.toml` (`[misc] dnsmasq_lines`, `[dns] hosts`).
@@ -123,6 +129,7 @@ build if any name is declared twice.
 dig +short isstracker.home.arpa  @192.168.1.223   # -> 192.168.1.121 (wildcard)
 dig +short whoami.home.arpa      @192.168.1.223   # -> 192.168.1.122 (named record)
 dig +short mealplanner.home.arpa @192.168.1.223   # -> 192.168.1.122 (named record)
+dig +short ca.home.arpa          @192.168.1.223   # -> 192.168.1.223 (named record)
 dig +short anything.home.arpa    @192.168.1.223   # -> 192.168.1.121 (wildcard)
 ```
 
@@ -261,7 +268,7 @@ Each host also publishes `<hostname>.local` over mDNS (Avahi) — `nuc121.local`
 `nuc122.local`. It needs neither Pi-hole nor the router, and is a useful
 fallback for SSH when DNS is broken.
 
-## HTTP ingress with nginx
+## HTTPS ingress with nginx
 
 `modules/reverse-proxy.nix` holds the ingress policy in one table, filled in
 by each host's `configuration.nix`:
@@ -273,25 +280,32 @@ homelab.ingress.apps.isstracker = 8501;
 ```
 
 Each entry generates a vhost `<name>.<domain>` that proxies to
-`127.0.0.1:<port>`, with WebSocket upgrades enabled. The `_` vhost is the
-default server: it answers any name that matches no app (a typo, the bare host
-name, the raw IP) with a page listing the real ones — this host's apps, plus
-whatever `homelab.ingress.directory` says is served elsewhere, labelled with
-that host. Without it nginx would fall back to the first vhost and
-`demo.home.arpa` would load an app.
+`127.0.0.1:<port>`, with WebSocket upgrades enabled, and — when
+`homelab.tls.enable` is on — a certificate of its own. nginx terminates TLS on
+443 and redirects port 80. The `_` vhost is the default server: it answers any
+name that matches no app (a typo, the bare host name, the raw IP) with a page
+listing the real ones — this host's apps, plus whatever
+`homelab.ingress.directory` says is served elsewhere, labelled with that host.
+Without it nginx would fall back to the first vhost and `demo.home.arpa` would
+load an app. On 443 the same vhost refuses the TLS handshake (`rejectSSL`)
+instead of serving that page, so an unknown name never borrows a real app's
+certificate; `http://` still reaches it.
 
 nginx is a native service, so unlike Docker's published ports it is subject to
-the NixOS firewall. Port 80 is added to `allowedTCPPorts` by the module; it is
-the only open port.
+the NixOS firewall. The module opens 80 and, when TLS is enabled, 443. Port 80
+is not redundant: it serves the redirect and the ACME HTTP-01 challenge, which
+step-ca validates by fetching
+`http://<app>.home.arpa/.well-known/acme-challenge/...`. The CA itself is in
+[HTTPS and certificates](tls.md).
 
 ### One flat namespace
 
 Every host uses `domain = "home.arpa"`, so apps are `<app>.home.arpa`
 everywhere and the DNS record is the only thing that says which machine serves
 them. This keeps names short (`whoami.home.arpa`, not
-`whoami.nuc122.home.arpa`), keeps them stable if a service later moves to
-another host, and leaves room for TLS or a single entry point later without
-renaming anything.
+`whoami.nuc122.home.arpa`), and keeps them stable if a service later moves to
+another host. It also let TLS arrive without renaming anything: the
+certificates are simply for names that already existed.
 
 The cost is that DNS entries are per app rather than per host: the default
 host keeps a wildcard, every other host needs one named record per app. The
@@ -320,8 +334,10 @@ To add one on a host:
    `homelab.ingress.directory` (above), so the catch-all page offers the name
    instead of hiding it.
 
-The port 80 vhost, the firewall and the catch-all page follow from steps 1–2,
-so a deploy is all that is left.
+The 443 vhost, its certificate, the firewall and the catch-all page follow
+from steps 1–2, so a deploy is all that is left. With TLS enabled the deploy
+also asks the CA for a certificate named after the vhost, so the Pi has to be
+reachable then; see [HTTPS and certificates](tls.md).
 
 ## Why `home.arpa`
 

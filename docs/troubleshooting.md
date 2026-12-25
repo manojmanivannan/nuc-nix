@@ -156,7 +156,20 @@ substituting its own address and log source.
 | `http://isstracker.home.arpa` connection refused | nginx is down or the switch did not activate: `ssh manoj@nuc121 systemctl status nginx`. Port 80 must be in `allowedTCPPorts` (the module adds it). |
 | Dashboard loads but stays "Connecting" | The WebSocket upgrade is missing. The vhost needs `proxyWebsockets = true`; `recommendedProxySettings` supplies the headers. |
 | `http://192.168.1.121:8501` stopped working | Intended. The container binds `127.0.0.1:8501` and nginx is the only entry point. Use `http://192.168.1.121` or the name. |
-| A phone shows a spinner and never loads `http://<app>.home.arpa`, while `curl` from a computer works | The phone's browser upgraded the navigation to HTTPS and asked for port 443, which nothing serves. The host is now `rejectPackets = true` (`modules/reverse-proxy.nix`), so that upgrade fails in milliseconds and the browser falls back to `http://`. If it still refuses to fall back, Chrome's **Settings → Privacy and security → Security → Always use secure connections** is on (or the site is HSTS-preloaded), and it has to be turned off or given an exception. Confirm the diagnosis by capturing on the host: SYNs to `.443` with none to `.80` mean this row. |
+| A phone shows a certificate warning for `https://<app>.home.arpa`, while `curl --cacert ca/root.crt` from a computer succeeds | Port 443 now serves TLS, so the browser is complaining about a certificate it cannot verify, not about a missing port. The private CA's root is not installed on that phone; install `ca/root.crt` — see [Trusting the root](tls.md#trusting-the-root-on-devices). A name that matches no app is refused at the handshake and still falls back to `http://`; if a real app does not load after the root is installed, Chrome's **Settings → Privacy and security → Security → Always use secure connections** is on (or the site is HSTS-preloaded), and it has to be turned off or given an exception. |
+
+## TLS and certificates
+
+The CA itself is on the Pi and documented in
+[HTTPS and certificates](tls.md); these are the failures seen at the NUC end.
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `systemctl status acme-<name>.<domain>` fails, or a certificate expires | The Pi is down or unreachable, or its clock has drifted. Existing certificates keep serving, so this is a warning before an outage; bring the Pi back, check `timedatectl` on it, then `ssh manoj@<host> 'sudo systemctl start acme-<name>.<domain>'`. |
+| `ca.home.arpa` resolves to `192.168.1.121` | The exact `dns.hosts` record is missing and the wildcard answered. Add `192.168.1.223 ca.home.arpa` on the Pi and confirm with `dig +short ca.home.arpa @192.168.1.223` — see [DNS](networking.md#dns-one-wildcard-plus-one-record-per-app). |
+| A browser warns that the certificate is untrusted | The root is not installed on that device. Install `ca/root.crt`; `curl --cacert ca/root.crt` supplies the same trust per command. See [Trusting the root](tls.md#trusting-the-root-on-devices). |
+| A first deploy fails because nginx cannot find `fullchain.pem` | The certificate has not been issued yet. `ssh manoj@<host> 'sudo systemctl start acme-<name>.<domain>'`, then deploy again; later deploys are ordered without help. |
+| Issuance fails with a DNS or connection error | step-ca cannot resolve the app name, so HTTP-01 has nothing to fetch. It must use Pi-hole — the Pi's own resolver, or `--resolver 127.0.0.1:53`. See [Renewal and backup](tls.md#renewal-and-backup). |
 
 ## Access
 

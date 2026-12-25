@@ -14,8 +14,10 @@
     ../../modules/disko-legacy-bios.nix
     # Live ISS tracker: Streamlit container with a sops-mounted Mapbox token.
     ../../modules/iss-tracker.nix
-    # nginx ingress: http://isstracker.home.arpa -> the container.
+    # nginx ingress: isstracker.home.arpa -> the container.
     ../../modules/reverse-proxy.nix
+    # HTTPS via the homelab step-ca: root trust and the ACME server.
+    ../../modules/tls.nix
   ];
 
   # GRUB owns the whole disk because the machine boots legacy BIOS (no
@@ -24,7 +26,7 @@
   boot.loader.grub.device = diskDevice;
 
   # The one ingress app on this host; nginx serves it at
-  # http://isstracker.home.arpa (see modules/reverse-proxy.nix).
+  # isstracker.home.arpa (see modules/reverse-proxy.nix).
   homelab.ingress.apps.isstracker = 8501;
 
   # Names served by the other board. This host owns Pi-hole's `home.arpa`
@@ -34,6 +36,10 @@
   # `dns.hosts` record, and checked against it by tests/access.nix.
   homelab.ingress.directory.whoami = "nuc122";
   homelab.ingress.directory.mealplanner = "nuc122";
+
+  # HTTPS via the step-ca on the Pi. ca/root.crt is its public root; the
+  # certificates for every app name come from ca.home.arpa (docs/tls.md).
+  homelab.tls.enable = true;
 
   # Static IPv4 (`ipv4Address`/`defaultGateway` in flake.nix) is configured on
   # the NetworkManager Wi-Fi profile `toob-CB70F8`, not here: NetworkManager

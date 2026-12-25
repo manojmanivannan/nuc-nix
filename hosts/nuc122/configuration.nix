@@ -16,8 +16,10 @@
     ../../modules/whoami.nix
     # The meal planner: SPA, API and PostgreSQL on one Docker network.
     ../../modules/mealplanner.nix
-    # nginx ingress: serves homelab.ingress.apps on port 80.
+    # nginx ingress: serves homelab.ingress.apps on port 80 (443 under TLS).
     ../../modules/reverse-proxy.nix
+    # HTTPS via the homelab step-ca: root trust and the ACME server.
+    ../../modules/tls.nix
   ];
 
   # Served as whoami.home.arpa, the same flat suffix nuc121 uses; Pi-hole sends
@@ -29,6 +31,10 @@
   # the frontend container's loopback publish; it proxies /api and /uploads to
   # the API container on the same Docker network (modules/mealplanner.nix).
   homelab.ingress.apps.mealplanner = 3000;
+
+  # HTTPS via the step-ca on the Pi. ca/root.crt is its public root; the
+  # certificates for every app name come from ca.home.arpa (docs/tls.md).
+  homelab.tls.enable = true;
 
   # GRUB owns the whole disk because the machine boots legacy BIOS (no
   # /sys/firmware/efi). The disk itself is declared once in flake.nix and

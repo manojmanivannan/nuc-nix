@@ -10,10 +10,12 @@
 # The shared SSH/user policy applies to every host. Checks for Docker, for
 # loopback-only port publishing, for the ingress vhosts and for nginx run only
 # where the relevant containers or apps exist, so a host that runs nothing is
-# not asked to satisfy them. Three checks are fleet-wide: because the apps
-# share a single DNS suffix, no app name may be declared on two hosts; and the
-# wildcard host's catch-all directory has to keep naming the hosts that
-# actually declare each app it lists.
+# not asked to satisfy them. The TLS checks run only where `homelab.tls.enable`
+# is set: a host that has not opted into HTTPS deliberately serves port 80
+# alone, so 443, ACME and the CA root are not its business. Three checks are
+# fleet-wide: because the apps share a single DNS suffix, no app name may be
+# declared on two hosts; and the wildcard host's catch-all directory has to
+# keep naming the hosts that actually declare each app it lists.
 { root ? ./.. }:
 
 let
@@ -78,6 +80,10 @@ let
       virtualHosts = cfg.services.nginx.virtualHosts or { };
       ingressApps = cfg.homelab.ingress.apps or { };
       firewallPorts = cfg.networking.firewall.allowedTCPPorts or [ ];
+
+      tls = cfg.homelab.tls.enable or false;
+      acmeServer = cfg.security.acme.defaults.server or "";
+      pkiFiles = cfg.security.pki.certificateFiles or [ ];
     in
     optional docker [
       {
@@ -120,7 +126,59 @@ let
         name = "port 80 is open for nginx";
         ok = builtins.elem 80 firewallPorts;
       }
-    ];
+    ]
+    ++ optional tls (
+      [
+        {
+          # Browsers upgrade to HTTPS first. With TLS on but 443 closed, the
+          # navigation hangs or falls back and the app is never served over TLS,
+          # even though DNS and port 80 are fine.
+          name = "port 443 is open for nginx";
+          ok = builtins.elem 443 firewallPorts;
+        }
+      ]
+      ++ map
+        (app: {
+          # Without forceSSL the vhost keeps answering plain HTTP, and without
+          # enableACME it has no certificate to answer 443 with; either way the
+          # app is not actually served over HTTPS.
+          name = "nginx serves ${app} over HTTPS only, with a CA certificate";
+          ok =
+            let v = virtualHosts.${"${app}.${cfg.networking.domain}"} or { }; in
+            (v.forceSSL or false)
+            && (v.enableACME or false)
+            # The vhost flag is what asks for it; this is the certificate the
+            # ACME module actually declared for the name.
+            && builtins.hasAttr "${app}.${cfg.networking.domain}" (
+              cfg.security.acme.certs or { }
+            );
+        })
+        (builtins.attrNames ingressApps)
+      ++ [
+        {
+          # rejectSSL gives the catch-all a 443 listener that refuses the
+          # handshake, so a typo is never handed another vhost's certificate.
+          name = "the catch-all rejects TLS";
+          ok =
+            let v = virtualHosts."_" or { }; in
+            (v.rejectSSL or false) && (v.default or false);
+        }
+        {
+          # Pointed anywhere but the Pi, lego cannot issue for a home.arpa name,
+          # and the first sign of it is a renewal failing in 30 days.
+          name = "ACME asks the homelab CA";
+          ok = builtins.match "^https://ca\\.[^/]+:9000/acme/acme/directory$" acmeServer != null;
+        }
+        {
+          # The CA's certificates are only trusted if its private root is in
+          # this host's store; without it every app still trips a warning.
+          # `pathExists` forces the path, so flipping TLS on before `just ca`
+          # has fetched `ca/root.crt` fails here instead of at deploy time.
+          name = "the homelab root is trusted";
+          ok = (builtins.tryEval (builtins.all builtins.pathExists pkiFiles)).value;
+        }
+      ]
+    );
 
   checksFor = name: sharedChecks flake.nixosConfigurations.${name}.config
     ++ diskoChecks flake.nixosConfigurations.${name}.config

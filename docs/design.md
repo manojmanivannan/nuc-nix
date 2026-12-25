@@ -28,8 +28,11 @@ Docker installs its own DNAT rules ahead of the NixOS `INPUT` chain, so a
 published port is reachable even when `allowedTCPPorts` does not list it —
 that is why `:8501` worked with no firewall rule. Binding the container to
 `127.0.0.1` and fronting it with nginx removes that LAN surface and gives one
-place to add names. Only nginx (port 80) is a native service and therefore
-needs a firewall entry.
+place to add names. Only nginx (ports 80 and 443) is a native service and
+therefore needs a firewall entry. Unlisted ports are refused rather than
+dropped (`rejectPackets`), so a client learns at once that nothing serves
+them; on 443 the catch-all vhost refuses the TLS handshake rather than
+answering with another app's certificate.
 
 ## Names
 
@@ -64,6 +67,21 @@ declared on only one host. A duplicate would be answered by whichever host DNS
 points at, so the other copy would look installed and be unreachable;
 `tests/access.nix` fails the build on a duplicate instead. Details in
 [Networking and names](networking.md#dns-one-wildcard-plus-one-record-per-app).
+
+## A private certificate authority
+
+`home.arpa` is special-use, so no public CA will issue for it, and the
+alternative — renaming every app to a domain one controls — buys nothing at
+home. The CA is step-ca on the Raspberry Pi that runs Pi-hole, deliberately
+outside this flake: the Pi is a hand-managed appliance, and putting its CA in
+the flake would make the NUCs' trust depend on a host the flake does not
+manage anyway. The whole chain (root and intermediate) lives on the Pi, which
+is the simple ceremony at the cost of one backup that matters: losing
+`/etc/step-ca` means a new root and re-trusting every device. Only the public
+root is committed, in `ca/root.crt`, and every NUC trusts it declaratively.
+Unknown names stay on `http://`: the catch-all refuses TLS instead of
+borrowing another vhost's certificate, so browsers fall back as they did
+before. See [HTTPS and certificates](tls.md).
 
 ## Legacy BIOS
 

@@ -1,7 +1,8 @@
-# HTTP ingress for the services on this host.
+# HTTP and HTTPS ingress for the services on this host.
 #
 # One nginx instance fronts everything so services are reachable by name on
-# port 80 instead of as <ip>:<port>. The `homelab.ingress.apps` option (set in
+# port 80 — and on 443 with a certificate once `homelab.tls.enable` is on —
+# instead of as <ip>:<port>. The `homelab.ingress.apps` option (set in
 # each host's configuration.nix) is the whole ingress policy: each entry
 # generates a vhost `<name>.<domain>` that proxies to 127.0.0.1:<port>. The
 # suffix is the host's own `networking.domain` — `home.arpa` everywhere — so
@@ -33,6 +34,14 @@
 # wrong host is answered by that host's catch-all page, which lists what it
 # actually serves.
 #
+# TLS is modules/tls.nix's `homelab.tls.enable`. With it on, every app vhost
+# gets a certificate from the homelab step-ca (`enableACME`) and redirects
+# plain HTTP to HTTPS (`forceSSL`), while the `_` catch-all gets a 443 listener
+# that rejects the handshake (`rejectSSL`), so an unknown name never borrows a
+# real vhost's certificate. The TLS alert fails the upgrade at once, so the
+# browser falls back to HTTP instead of waiting out a dropped connection. With
+# it off, every vhost serves plain HTTP and 443 stays closed.
+#
 # `home.arpa` is reserved for home networks (RFC 8375). Do not use a
 # registered domain such as home.com: names that are not defined locally would
 # leak to the public DNS and could resolve to someone else's records.
@@ -42,6 +51,10 @@ let
   # The shared suffix. Read from config rather than passed in, so it cannot
   # drift from the host's DNS name.
   suffix = config.networking.domain;
+
+  # Whether to serve TLS at all. `or false` because this module is imported by
+  # hosts that may not import modules/tls.nix, where the option is undefined.
+  tls = config.homelab.tls.enable or false;
 
   localApps = config.homelab.ingress.apps;
   directory = config.homelab.ingress.directory;
@@ -61,11 +74,16 @@ let
   fleet = if servedBy == { } then [ config.networking.hostName ] else servedBy;
   title = builtins.concatStringsSep " & " (lib.sort builtins.lessThan (lib.unique (builtins.attrValues fleet)));
 
+  # Links use the scheme the namespace actually serves. Every name on the page
+  # is an app vhost, so with TLS on each one redirects http:// to https://
+  # anyway; linking https:// directly saves the round trip.
+  scheme = if tls then "https" else "http";
+
   # The trailing host is the useful half of the pair: the name alone cannot
   # tell a visitor whether the app is here or on the other board.
   entry =
     name:
-    ''<li><a href="http://${name}.${suffix}">${name}.${suffix}</a> <span class="host">(${servedBy.${name}})</span></li>'';
+    ''<li><a href="${scheme}://${name}.${suffix}">${name}.${suffix}</a> <span class="host">(${servedBy.${name}})</span></li>'';
 
   # Answer for a Host that matches no app. Without a default server nginx
   # falls back to the first server block, so `demo.<domain>` would load
@@ -134,6 +152,12 @@ in
       virtualHosts = lib.mapAttrs' (
         name: port:
         lib.nameValuePair "${name}.${suffix}" {
+          # One certificate per app name, from the homelab step-ca. Issuance is
+          # HTTP-01, and forceSSL's redirect still lets that challenge through
+          # on port 80, so the name is validated as itself.
+          enableACME = tls;
+          forceSSL = tls;
+
           locations."/" = {
             proxyPass = "http://127.0.0.1:${toString port}";
             proxyWebsockets = true;
@@ -141,27 +165,28 @@ in
         }
       ) config.homelab.ingress.apps // {
         # Catch-all. `_` is nginx's conventional "matches any name"; as the
-        # default server it also answers the raw IP.
+        # default server it also answers the raw IP. With TLS on it listens on
+        # 443 too, but rejects the handshake (rejectSSL) instead of presenting
+        # a real vhost's certificate for a name it does not know.
         "_" = {
           default = true;
           root = indexPage;
+          rejectSSL = tls;
         };
       };
     };
 
     # nginx is a native service, so unlike Docker's published ports it is
     # subject to the NixOS firewall. The containers themselves stay on
-    # loopback.
-    networking.firewall.allowedTCPPorts = [ 80 ];
+    # loopback. 443 joins the list only under TLS, so a host without it keeps
+    # the old single-port surface.
+    networking.firewall.allowedTCPPorts = [ 80 ] ++ lib.optional tls 443;
 
-    # Browsers upgrade `http://` navigations to HTTPS on their own — Chrome on
-    # Android does, and asks for 443 first. Nothing here listens on 443, and the
-    # firewall *drops* unlisted ports by default, so that upgrade hangs for the
-    # whole SYN-retry period instead of failing: the page never loads, even
-    # though DNS and port 80 are fine (seen on a phone: 27 SYNs to 443, none to
-    # 80). Refusing makes the upgrade fail instantly, and the browser falls back
-    # to http:// as it intends to. This is the only reason to prefer refusing
-    # over dropping here; there is no TLS to serve yet.
+    # Refuse unlisted ports instead of dropping their packets. A drop leaves
+    # the client retrying SYNs until it gives up, so a wrong port or a stale
+    # bookmark looks like a dead host; a refusal answers with an immediate RST
+    # and the client fails fast. 443 is in the list only when TLS is on, so on
+    # a plain-HTTP host the port is refused rather than silently dropped.
     networking.firewall.rejectPackets = true;
   };
 }

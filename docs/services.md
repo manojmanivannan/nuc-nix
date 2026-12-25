@@ -1,10 +1,10 @@
 # Services
 
-| App           | Host     | URL                            | Published at     | Module                    |
-| ------------- | -------- | ------------------------------ | ---------------- | ------------------------- |
-| `isstracker`  | `nuc121` | <http://isstracker.home.arpa>  | `127.0.0.1:8501` | `modules/iss-tracker.nix` |
-| `whoami`      | `nuc122` | <http://whoami.home.arpa>      | `127.0.0.1:8080` | `modules/whoami.nix`      |
-| `mealplanner` | `nuc122` | <http://mealplanner.home.arpa> | `127.0.0.1:3000` | `modules/mealplanner.nix` |
+| App           | Host     | URL                             | Published at     | Module                    |
+| ------------- | -------- | ------------------------------- | ---------------- | ------------------------- |
+| `isstracker`  | `nuc121` | <https://isstracker.home.arpa>  | `127.0.0.1:8501` | `modules/iss-tracker.nix` |
+| `whoami`      | `nuc122` | <https://whoami.home.arpa>      | `127.0.0.1:8080` | `modules/whoami.nix`      |
+| `mealplanner` | `nuc122` | <https://mealplanner.home.arpa> | `127.0.0.1:3000` | `modules/mealplanner.nix` |
 
 Both hosts serve the same flat `<app>.home.arpa` namespace, so the name never
 says which machine runs the app; Pi-hole decides. `nuc121` has a wildcard
@@ -12,6 +12,9 @@ covering every name, while an app on `nuc122` needs one exact record next to it
 (the DNS rows in [Networking and names](networking.md#dns-one-wildcard-plus-one-record-per-app)).
 A service is the service module plus `modules/reverse-proxy.nix`, with a
 `homelab.ingress.apps.<name>` entry in that host's `configuration.nix`.
+Certificates for these names come from the private CA described in
+[HTTPS and certificates](tls.md); nginx terminates TLS on 443 and redirects
+port 80 to it.
 
 Before the Pi-hole wildcard exists, `http://192.168.1.121` (no port) reaches
 the catch-all page, which links to the dashboard.
@@ -28,8 +31,8 @@ A Streamlit dashboard tracking the International Space Station; the app is
 [liveisstracker-streamlit](https://github.com/manojmanivannan/liveisstracker-streamlit).
 
 - The container binds only to `127.0.0.1:8501`; nginx
-  (`modules/reverse-proxy.nix`) fronts it on port 80 at
-  `http://isstracker.home.arpa`.
+  (`modules/reverse-proxy.nix`) fronts it over HTTPS on 443 at
+  `https://isstracker.home.arpa`.
 - The image is built by GitHub Actions in the app repo on every push to
   `master` and published publicly as
   `ghcr.io/manojmanivannan/liveisstracker-streamlit:latest`. The host does not
@@ -67,10 +70,10 @@ A tiny echo server ([`traefik/whoami`](https://hub.docker.com/r/traefik/whoami))
 that prints the request headers and the address it was reached on. It is the
 first service on `nuc122` and proves that host's ingress end to end.
 
-- Reachable at <http://whoami.home.arpa> (one Pi-hole `dns.hosts` record;
-  `nuc121`'s wildcard would otherwise claim the name). The container publishes only
-  on `127.0.0.1:8080`; nginx (`modules/reverse-proxy.nix`) fronts it on port
-  80.
+- Reachable at <https://whoami.home.arpa> (one Pi-hole `dns.hosts` record;
+  `nuc121`'s wildcard would otherwise claim the name). The container publishes
+  only on `127.0.0.1:8080`; nginx (`modules/reverse-proxy.nix`) fronts it on
+  443.
 - `modules/whoami.nix` pulls the public image from Docker Hub
   (`traefik/whoami:v1.12.0`, a few MB, listens on port 80) and runs it with
   `oci-containers`. The tag is pinned so a deploy is reproducible; bump it
@@ -91,7 +94,7 @@ Docker network, one published port.
 - Only the frontend publishes a port, `127.0.0.1:3000`, on which it serves
   the SPA and proxies `/api` and `/uploads` to the API; nginx
   (`modules/reverse-proxy.nix`) fronts it at
-  `http://mealplanner.home.arpa`. The database and the API publish nothing.
+  `https://mealplanner.home.arpa`. The database and the API publish nothing.
 - All three containers join the `mealplanner` network, which the
   `docker-network-mealplanner` oneshot creates at boot. Docker's DNS resolves
   container names only on a user-defined network, and the names baked into

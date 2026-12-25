@@ -37,3 +37,9 @@ update:
 # Edit the encrypted secrets for one host (sops from nixpkgs; admin key in .sops.yaml)
 secrets h=host:
     nix run nixpkgs#sops -- secrets/{{h}}.yaml
+
+# Stand up the private step-ca on the Pi (sudo prompt there), then pull its public root into ca/
+ca:
+    scp scripts/bootstrap-ca.sh manoj@pihole.local:/tmp/bootstrap-ca.sh
+    ssh -t manoj@pihole.local 'sudo bash /tmp/bootstrap-ca.sh'
+    scp manoj@pihole.local:~/homelab-ca-root.crt ca/root.crt

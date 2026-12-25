@@ -264,17 +264,24 @@ catch-all page, which lists `nuc121`'s apps. See
 
 ## 10. Put a service on it
 
-A service module and `modules/reverse-proxy.nix` are imported in the host's
-`configuration.nix`, and the service's port is declared in the same file:
+A service module, `modules/reverse-proxy.nix` and `modules/tls.nix` are
+imported in the host's `configuration.nix`, and the service's port is declared
+in the same file:
 
 ```nix
 imports = [
   ../../modules/demo.nix
   ../../modules/reverse-proxy.nix
+  ../../modules/tls.nix          # trust the homelab CA
 ];
 
 homelab.ingress.apps.demo = 8501;
+homelab.tls.enable = true;       # ca/root.crt is committed; no trust work here
 ```
 
-That yields `demo.home.arpa` and opens port 80; step 9's record is what points
-the name here. See [Adding an app](networking.md#adding-an-app).
+That yields `demo.home.arpa` and opens 80 and, with TLS, 443; step 9's record
+is what points the name here. `ca/root.crt` is already in the repository, so a
+new host has no per-host certificate work: the import declares the trust and
+the ACME server, and the flag turns on `enableACME` and `forceSSL` for every
+app vhost. See [HTTPS and certificates](tls.md) and
+[Adding an app](networking.md#adding-an-app).

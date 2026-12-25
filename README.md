@@ -5,8 +5,8 @@ system is built on the target host and activated over SSH from a workstation;
 the application image comes from GHCR. Two identical Intel NUC7i7BNH boards
 share one set of modules: `nuc121` runs the ISS tracker, and `nuc122` serves a
 sample whoami app and the meal planner. nginx on a host publishes its apps by
-name on port 80, and Pi-hole — on a separate Raspberry Pi — resolves the
-names.
+name on ports 80 and 443 — port 80 redirects to HTTPS — and Pi-hole, on a
+separate Raspberry Pi, resolves the names.
 
 | Host     | Address         | Flake attr | Board           | Boot        | Runs                        |
 | -------- | --------------- | ---------- | --------------- | ----------- | --------------------------- |
@@ -21,9 +21,9 @@ names.
   [The NUC itself](docs/networking.md#the-nuc-itself) and
   [Fresh install](docs/fresh-install.md#5-first-boot-get-on-the-network).
 - **OS** — NixOS 26.11 (Zokor); the flake follows `nixos-26.11`.
-- **Apps** — the ISS tracker at <http://isstracker.home.arpa>, whoami at
-  <http://whoami.home.arpa> and the meal planner at
-  <http://mealplanner.home.arpa>; see [Services](docs/services.md).
+- **Apps** — the ISS tracker at <https://isstracker.home.arpa>, whoami at
+  <https://whoami.home.arpa> and the meal planner at
+  <https://mealplanner.home.arpa>; see [Services](docs/services.md).
 - **DNS** — names are `<app>.home.arpa` on every host, so the record is what
   says which machine answers. Pi-hole (`192.168.1.223`) serves them and is not
   managed here; one wildcard covers `nuc121`, and each app elsewhere needs one
@@ -46,7 +46,7 @@ cd nuc-nix
 just check nuc121    # evaluate that host's system, build nothing
 just test            # eval-only access checks for every host
 just deploy nuc121   # build and activate on the host, then pull the app image
-curl -sI http://isstracker.home.arpa   # HTTP/1.1 200 (needs the Pi-hole wildcard)
+curl --cacert ca/root.crt -sI https://isstracker.home.arpa  # 200 (wildcard + root)
 ```
 
 Every recipe that targets a machine takes the host name as its argument. It
@@ -117,12 +117,14 @@ signature of a stale recipient, not of a broken install.
 | `modules/whoami.nix`                       | whoami sample service on nuc122: a tiny echo container behind nginx |
 | `modules/mealplanner.nix`                  | Meal planner on nuc122: SPA, API and PostgreSQL on one Docker network |
 | `modules/reverse-proxy.nix`                | nginx ingress: the `homelab.ingress.apps` table of name → loopback port |
+| `modules/tls.nix`                          | Trusts the private CA and points `security.acme` at it; gated by `homelab.tls.enable` |
 | `modules/secrets.nix`                      | sops-nix wiring; each host reads `secrets/<name>.yaml`        |
 | `.sops.yaml`                               | Which age keys may decrypt each file under `secrets/`         |
 | `secrets/nuc121.yaml`                      | nuc121's secrets, encrypted to nuc121's host key               |
 | `secrets/nuc122.yaml`                      | nuc122's secrets, encrypted to nuc122's host key               |
+| `ca/`                                      | The private CA's public root certificate and what it is for    |
 | `tests/access.nix`                         | Eval-only checks: SSH and user policy, the disko script, Docker and ingress where present, and one fleet-wide rule that no app name is declared twice |
-| `justfile`                                 | `deploy`, `refresh`, `check`, `test`, `update`, `secrets`     |
+| `justfile`                                 | `deploy`, `refresh`, `check`, `test`, `update`, `secrets`, `ca` |
 | `docs/`                                    | The in-depth documents listed below                           |
 
 ## Documentation
@@ -131,6 +133,7 @@ signature of a stale recipient, not of a broken install.
 | ---------------------------------------------- | ------------------------------------------------------------------- |
 | [Deployment](docs/deployment.md)               | Prerequisites, `just deploy`, verification, updates, rollback      |
 | [Networking and names](docs/networking.md)     | Pi-hole wildcard and per-app records, router/DHCP, nginx ingress   |
+| [HTTPS and certificates](docs/tls.md)          | The private CA, the Pi ceremony, trusting the root, renewal and backup |
 | [Services](docs/services.md)                   | The ISS tracker, whoami and the meal planner: images, secrets, shipping a change |
 | [Secrets](docs/secrets.md)                     | sops-nix, recipients, editing, rotation, host-key changes           |
 | [Remote access](docs/access.md)                | SSH policy, the `manoj` account, access checks, lockout recovery    |
@@ -148,9 +151,15 @@ signature of a stale recipient, not of a broken install.
   Adding a board should be a flake entry and a thin config, not a copy of the
   policy.
 - **Apps are named, not numbered.** A service is reachable as
-  `<name>.home.arpa` through nginx on port 80, never as `<ip>:<port>`. The
-  suffix is the same on every host: DNS decides which machine answers a name,
-  so an app name may not be declared twice.
+  `<name>.home.arpa` over HTTPS through nginx on 443, never as `<ip>:<port>`.
+  The suffix is the same on every host: DNS decides which machine answers a
+  name, so an app name may not be declared twice. Port 80 redirects to HTTPS
+  and carries the ACME challenge.
+- **Certificates are private, not public.** `home.arpa` is special-use, so no
+  public CA will issue for it; step-ca on the Pi signs every certificate, and
+  its public root (`ca/root.crt`) is what clients trust. The root key stays on
+  the Pi, and losing `/etc/step-ca` means re-trusting every device — see
+  [HTTPS and certificates](docs/tls.md).
 - **Containers publish on loopback only.** Docker's port publishing bypasses
   the NixOS firewall, so a container bound to `0.0.0.0` is exposed to the LAN.
   `modules/reverse-proxy.nix` is the single ingress point.

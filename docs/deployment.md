@@ -66,8 +66,16 @@ This is equivalent to the older `rebuild-nixos` wrapper. Do **not** run it
 under `sudo` on the workstation: it is unnecessary, and `sudo`'s
 `secure_path` will not find the binary.
 
-A deploy does not touch Pi-hole. The `address=` line and the per-app
-`dns.hosts` records live on the Raspberry Pi and are set there by hand — see
+With TLS enabled, the first deploy also issues one certificate per app from
+the CA on the Pi. The module orders the certificate ahead of the vhost; if a
+switch nevertheless fails because `fullchain.pem` is missing, start
+`acme-<name>.<domain>` and deploy again — see
+[HTTPS and certificates](tls.md#troubleshooting).
+
+A deploy does not touch Pi-hole, but it does depend on it: the names must
+resolve and the Pi's CA must be reachable for a new or renewed certificate.
+The `address=` line and the per-app `dns.hosts` records live on the Raspberry
+Pi and are set there by hand — see
 [Networking and names](networking.md#dns-one-wildcard-plus-one-record-per-app).
 
 ## Check before deploying
@@ -130,9 +138,9 @@ From the workstation, check the app paths end to end:
 
 ```bash
 dig +short isstracker.home.arpa @192.168.1.223    # -> 192.168.1.121
-curl -sI http://isstracker.home.arpa              # -> HTTP/1.1 200
+curl --cacert ca/root.crt -sI https://isstracker.home.arpa  # -> HTTP/1.1 200
 dig +short mealplanner.home.arpa @192.168.1.223   # -> 192.168.1.122
-curl -s http://mealplanner.home.arpa/api/health   # -> the API's health response
+curl --cacert ca/root.crt -s https://mealplanner.home.arpa/api/health
 ```
 
 Read the body rather than relying on `curl -I`: the catch-all page answers
@@ -140,8 +148,8 @@ every unknown name under `home.arpa` with a 200, so a 200 alone can be
 `nuc121`'s page and not the app. `dig` says which host answered, so check
 both.
 
-A host that serves no apps has nothing at port 80 to curl; the health and
-SSH checks above are the whole verification there.
+A host that serves no apps has nothing at ports 80 and 443 to curl; the health
+and SSH checks above are the whole verification there.
 
 ## If a switch fails mid-way
 
