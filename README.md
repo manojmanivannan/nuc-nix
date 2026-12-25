@@ -63,7 +63,7 @@ Provisioning a **blank disk** is a separate, destructive step: see
 | `hosts/nuc122/hardware-configuration.nix`  | Copied from `nuc121` (same board); regenerate after first boot |
 | `modules/base.nix`                         | Policy shared by every host: `manoj`, SSH, locales, nix settings, sudo, GC, journald, Avahi |
 | `modules/nuc7i7bnh.nix`                    | What is true of the NUC7i7BNH board: thermald, fwupd, smartd, GRUB |
-| `modules/disko-legacy-bios.nix`            | Legacy-BIOS disk layout, parameterized by `diskDevice` and `swapSize` |
+| `modules/disko-legacy-bios.nix`            | Legacy-BIOS disk layout, parameterized by `diskDevice` and the `homelab.disk.swapSize` option |
 | `modules/docker.nix`                       | Docker daemon plus `manoj` in the `docker` group, for hosts that run a container |
 | `modules/iss-tracker.nix`                  | iss-tracker service: pulls the published image, runs it, owns its Mapbox secret |
 | `modules/whoami.nix`                       | whoami sample service on nuc122: a tiny echo container behind nginx |

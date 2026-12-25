@@ -4,7 +4,14 @@ The disk layout lives in `modules/disko-legacy-bios.nix`: an msdos disklabel
 with a bootable ext4 root partition (everything except the last `swapSize`,
 9 GiB by default) and a swap partition at the end. The module is
 parameterized by the host's `diskDevice` in `flake.nix`, and each host points
-`boot.loader.grub.device` at the same disk. The layout mirrors what the
+`boot.loader.grub.device` at the same disk. The swap size is the
+`homelab.disk.swapSize` option; override it in the host's
+`configuration.nix` if 9 GiB is wrong for the disk.
+
+`swapSize` is an option rather than a function argument because the module
+system resolves every named argument through `_module.args`, so a defaulted
+one (`swapSize ? "9G"`) is an error — `attribute 'swapSize' missing` — not a
+fallback. `just test` evaluates the disko script for that reason. The layout mirrors what the
 boards were originally installed with; disko only re-provisions when you run
 it — `just deploy` never touches the disk.
 

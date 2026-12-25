@@ -39,6 +39,22 @@ let
       { name = "manoj's password comes from sops"; ok = manoj.hashedPasswordFile != null; }
     ];
 
+  # The fresh-install path. `config.system.build.diskoScript` is what
+  # `disko --flake .#<host>` evaluates, and it is not part of the system
+  # closure, so nothing else here would notice it breaking: a bad module
+  # argument in the disk layout fails only when someone is reinstalling.
+  diskoChecks =
+    cfg:
+    [
+      {
+        name = "the disko script evaluates";
+        ok = (builtins.tryEval (
+          let script = cfg.system.build.diskoScript or null; in
+          script != null && builtins.isString script.drvPath
+        )).value;
+      }
+    ];
+
   # Checks that only make sense on a host running the given service. The
   # options below may be absent on a host that does not import the module, so
   # each one is read with an `or` default and the checks are gated on it.
@@ -105,6 +121,7 @@ let
     ];
 
   checksFor = name: sharedChecks flake.nixosConfigurations.${name}.config
+    ++ diskoChecks flake.nixosConfigurations.${name}.config
     ++ serviceChecks flake.nixosConfigurations.${name}.config;
 
   # The namespace is flat: every host's apps live under the same
