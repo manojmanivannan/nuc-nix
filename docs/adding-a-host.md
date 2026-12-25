@@ -184,8 +184,18 @@ machine generates on its first boot. Until then there is nothing to encrypt
 to, so `just deploy` on a freshly installed board fails with
 `failed to decrypt` unless you plan for it. Pick one:
 
-**Pre-generate the host key in the installer (recommended).** This is the
-only path where the first boot already has working secrets.
+**Install a first generation with a root password (default).** Change nothing
+about the secrets beforehand: install with
+`nixos-install --flake .#nuc123` — no `--no-root-passwd` — and log in at the
+console as `root` to get the board onto the network. Then derive the recipient
+from the running host over SSH, re-encrypt, and deploy; the deploy is what
+gives `manoj` its password and root can be locked again afterwards. Nothing
+has to be typed or copied at the console. The commands are
+[route A of the fresh install](fresh-install.md#route-a-let-the-machine-make-its-key-default).
+
+**Pre-generate the host key in the installer instead.** This is the only path
+where the *first* boot already has working secrets, at the cost of moving the
+62-character recipient to the workstation.
 
 ```bash
 # The installer keeps nix-command and flakes off; `nix run` needs both.
@@ -195,23 +205,18 @@ sudo ssh-keygen -t ed25519 -f /mnt/etc/ssh/ssh_host_ed25519_key -N ''
 nix run nixpkgs#ssh-to-age < /mnt/etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-Add the printed recipient as `&nuc123` in `.sops.yaml` and to the nuc123
-rule, then re-encrypt **before** installing:
+Add that recipient as `&nuc123` in `.sops.yaml` and to the nuc123 rule
+(`sed` writes it without a copy — see
+[route B](fresh-install.md#route-b-pre-generate-the-host-key-and-wrap-the-file-first)),
+then re-encrypt **before** installing:
 
 ```bash
 nix run nixpkgs#sops -- updatekeys secrets/nuc123.yaml
 ```
 
 `updatekeys` has to decrypt the data key first, so run it where the admin key
-is available and make sure the installer's checkout sees the new ciphertext
-(stage it, or run the update on the workstation and pull). The full ordering
-is in [Fresh install](fresh-install.md#3-pre-generate-the-host-key-and-re-encrypt-the-secrets).
-
-**Or install a first generation without secrets.** Comment out the
-`./secrets.nix` import in `modules/base.nix` and give `manoj` a temporary
-`initialPassword` there (the account's `hashedPasswordFile` and the assertion
-that requires it come from the same file). Boot, derive the real recipient,
-re-encrypt as above, restore the import and password, and deploy.
+is available, and make sure the installer's checkout sees the new ciphertext
+(scp it, or push on the workstation and pull in the installer).
 
 Either way, finish by checking the file decrypts on the host itself — the
 command is in [Decrypt by hand](secrets.md#decrypt-by-hand-from-the-host).

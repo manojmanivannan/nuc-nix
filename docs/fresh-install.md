@@ -60,14 +60,53 @@ sudo result/bin/disko
 Either way, verify with `lsblk -f` that `nvme0n1p1` is ext4 mounted at `/mnt`
 and `nvme0n1p2` is swap before moving on.
 
-## 3. Pre-generate the host key and re-encrypt the secrets
+## 3. Secrets for the first boot
 
-Secrets are encrypted to the host's SSH host key, and a machine makes that
-key on first boot — which is also the first activation. Generate it in the
-installer instead, so the first boot already has working secrets.
+Secrets are encrypted to each host's SSH host key, and a machine makes that
+key on first boot — which is also the first activation. There are two routes
+around that. **Route A is the default**, because it needs nothing typed or
+copied at the console.
 
-The installer keeps Nix's experimental features off, which the rest of this
-step needs (`nix run` with a `#` installable). Turn them on once for the shell;
+### Route A: let the machine make its key (default)
+
+Skip the rest of this step, and in step 5 run `nixos-install` *without*
+`--no-root-passwd` so that it prompts for a root password:
+
+```bash
+sudo nixos-install --flake .#nuc122      # no --no-root-passwd this time
+```
+
+Log in at the console as `root` (sshd still refuses root; `PermitRootLogin`
+says nothing about the console), join Wi-Fi with `nmtui` as in step 6, and
+wrap the secrets from the workstation afterwards — there the host key can be
+read over SSH, so nothing has to be typed at the machine:
+
+```bash
+new=$(ssh manoj@nuc122 'sudo cat /etc/ssh/ssh_host_ed25519_key.pub' | nix run nixpkgs#ssh-to-age)
+sed -i '' -E "s|(&nuc122) age1[a-z0-9]+|\1 $new|" .sops.yaml   # BSD sed on macOS
+SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt nix run nixpkgs#sops -- updatekeys --yes secrets/nuc122.yaml
+just deploy nuc122
+ssh manoj@nuc122 'sudo passwd -l root'
+```
+
+Until that deploy lands `manoj` has no password at all — a `!` in
+`/etc/shadow` — and `/run/secrets-for-users` does not exist. That is expected
+rather than damage: SSH key authentication and passwordless sudo do not depend
+on a password, so the workstation can do the rest. Lock root again afterwards.
+
+Secrets here are installed by an activation script, not a systemd unit
+(`sops.useSystemdActivation` is off), so `systemctl status
+sops-install-secrets` reports *unit not found* even when the deploy worked.
+
+### Route B: pre-generate the host key and wrap the file first
+
+This is the only route where the *first* boot already has secrets, so `manoj`
+can log in at the console immediately. It costs moving a 62-character age
+recipient from the installer to the workstation, which is why it is not the
+default — if that is awkward, take route A.
+
+The installer keeps Nix's experimental features off, which this route needs
+(`nix run` with a `#` installable). Turn them on once for the shell;
 `nixos-install` in step 5 enables them itself:
 
 ```bash
@@ -89,64 +128,61 @@ nix run nixpkgs#ssh-to-age < /mnt/etc/ssh/ssh_host_ed25519_key.pub
 Skipping the `mkdir` fails at the end of `ssh-keygen` with
 `Saving key ... failed: No such file or directory`, and skipping the export
 fails the `nix run` with `experimental Nix feature 'nix-command' is disabled`.
+The key must stay `0600` and root-owned, which is what sops-nix expects.
 
-### Add the recipient, then re-wrap the data key
+#### Add the recipient, then re-wrap the data key
 
 `updatekeys` decrypts the file before it can re-wrap anything, so it has to run
 where a key that already reads the file exists — normally the admin key on the
-workstation, not the installer. And the order matters: `updatekeys` rewrites
+workstation, not the installer. The order matters too: `updatekeys` rewrites
 the file's recipients from `.sops.yaml`, so a host that is not in its
 `creation_rules` rule is silently left out and then cannot decrypt its own
 secrets at boot.
 
-1. Keep the recipient `ssh-to-age` printed.
+Substituting the recipient without copying it by hand — `\1` stands in for the
+literal `&nuc122`, because `&` in a sed replacement means "the whole match":
 
-2. On the workstation, add it to `.sops.yaml` — as `&nuc122` under `keys:` and
-   in that file's own rule (`creation_rules` is first-match-wins, so the rule
-   is per file). **Reinstalling?** The key was regenerated on the wiped disk,
-   so replace the existing `&nuc122` rather than adding a second one; the old
-   recipient can no longer decrypt anything:
+```bash
+# in the installer: derive and substitute in one go
+new=$(nix run nixpkgs#ssh-to-age < /mnt/etc/ssh/ssh_host_ed25519_key.pub)
+sed -i "s|\(&nuc122\) age1[a-z0-9]*|\1 $new|" .sops.yaml
+grep -n nuc122 .sops.yaml
+```
 
-   ```yaml
-   keys:
-     - &nuc122 age1...
-   creation_rules:
-     - path_regex: secrets/nuc122\.yaml$
-       key_groups: [{ age: [*admin, *nuc122] }]
-   ```
+On macOS the same edit is a BSD `sed`, which needs its in-place suffix spelled
+out:
 
-3. On the workstation, re-wrap the data key:
+```bash
+sed -i '' -E "s|(&nuc122) age1[a-z0-9]+|\1 $new|" .sops.yaml
+```
 
-   ```bash
-   nix run nixpkgs#sops -- updatekeys secrets/nuc122.yaml
-   ```
+Either way the workstation's copy needs it too — type the
+recipient there, or bring `.sops.yaml` back with `scp`. **Reinstalling?** The
+key was regenerated on the wiped disk, so replace the existing `&nuc122`
+rather than adding a second one; the old recipient can decrypt nothing.
 
-   sops prints the recipients it is about to write. Read it: if the new host is
-   missing, the rule edit did not match and the board would boot without
-   secrets.
+Then re-wrap, where the admin key is:
 
-4. Get the two changed files into the installer's checkout — `secrets/<host>.yaml`
-   is what `nixos-install` embeds, `.sops.yaml` is only needed to make the edit.
-   Any transfer works; a push is convenient, not required:
+```bash
+SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt nix run nixpkgs#sops -- updatekeys --yes secrets/nuc122.yaml
+```
 
-   ```bash
-   # from the installer, reading the workstation's checkout over SSH
-   scp manoj@<workstation>:~/nuc-nix/secrets/nuc122.yaml secrets/
-   ```
+sops prints the recipients it is about to write. Read it: if the new host is
+missing, the rule edit did not match and the board would boot without secrets.
+Only `secrets/<host>.yaml` has to reach the installer's checkout — that file is
+what `nixos-install` embeds; `.sops.yaml` was only needed to make the edit:
 
-   If the workstation can push to the remote, `git commit` + `git push` there
-   and `git pull` in the installer is the same thing; committing also keeps the
-   change for the next install. Neither is needed to finish this one.
+```bash
+# from the installer, reading the workstation's checkout over SSH
+scp manoj@<workstation>:~/nuc-nix/secrets/nuc122.yaml secrets/
+grep recipient secrets/nuc122.yaml    # admin and the new host
+```
 
-5. Confirm both recipients arrived:
-
-   ```bash
-   grep recipient secrets/nuc122.yaml    # admin and the new host
-   ```
-
-   If you pushed and the install later fails, main holds a file wrapped for a
-   host key that exists only on that half-installed disk: re-run the install
-   (a new host key means repeating steps 1-4) or keep the key on the USB.
+A push from the workstation and a `git pull` in the installer is the same
+thing, and committing keeps the change for the next install; neither is needed
+to finish this one. If you push and the install later fails, main holds a file
+wrapped for a key that exists only on that half-installed disk — re-run the
+install (a new key means repeating this section) or keep the key on the USB.
 
 Re-wrapping in the installer instead needs the admin private key carried
 there, pointed at explicitly — sops does not always fall back to
@@ -161,42 +197,8 @@ in the installer's checkout — no commit, no stage, no push. A *new* file would
 have to be `git add`ed. Either way it has to be in the installer's checkout
 before `nixos-install`: the encrypted file is embedded in the system closure at
 build time, so doing this after the install is too late for the first boot. If
-you skipped it, the host boots with secrets unavailable; derive the key from
-`/etc/ssh/ssh_host_ed25519_key` over SSH, run `updatekeys`, and deploy — see
+you skipped it, route A is the recovery path — see
 [Host reinstall or new SSH host key](secrets.md#host-reinstall-or-new-ssh-host-key).
-
-`/mnt` must be mounted (step 2) for the key to land on the target root, and
-the file must allow root to read it: `ssh-keygen` writes it `0600`, which is
-what sops-nix expects.
-
-### If you cannot pre-wrap: install with a root password
-
-Pre-generating the host key exists so that the *first* boot already has
-secrets. It is not the only way in, and it is the wrong price when moving the
-recipient between machines means retyping a 62-character age key at a console
-with no mouse. Skip this whole step, leave the host key to the machine, and
-give `nixos-install` a root password instead:
-
-```bash
-sudo nixos-install --flake .#nuc122      # no --no-root-passwd: it prompts
-```
-
-Log in at the console as `root` (sshd still refuses root; `PermitRootLogin`
-says nothing about the console), join Wi-Fi with `nmtui` as in step 6, and fix
-the secrets from the workstation afterwards — there the host key can be read
-over SSH, so nothing has to be typed at the machine:
-
-```bash
-new=$(ssh manoj@nuc122 'sudo cat /etc/ssh/ssh_host_ed25519_key.pub' | nix run nixpkgs#ssh-to-age)
-sed -i '' -E "s|(&nuc122) age1[a-z0-9]+|\1 $new|" .sops.yaml   # BSD sed on macOS
-SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt nix run nixpkgs#sops -- updatekeys --yes secrets/nuc122.yaml
-just deploy nuc122
-ssh manoj@nuc122 'sudo passwd -l root'
-```
-
-`manoj` has no password until that deploy lands, but SSH key authentication
-and passwordless sudo do not depend on one, so the workstation can do the
-rest. Lock root again once the sops password works.
 
 ## 4. Optional: Wi-Fi on the disk before the first boot
 
@@ -255,14 +257,22 @@ WPA2/WPA3 network accepts `wpa-psk` and is what most routers run.
 
 ## 5. Install the system and reboot
 
+With **route B** (secrets already wrapped to the host key):
+
 ```bash
 sudo nixos-install --flake .#nuc121 --no-root-passwd
 sudo reboot
 ```
 
-`--no-root-passwd` is safe because the root password is disabled in the host
-configuration and `manoj` logs in over SSH with a key. The account's console
-password comes from `secrets/<host>.yaml`.
+`--no-root-passwd` is safe there because `manoj` logs in over SSH with a key
+and the account's console password comes from `secrets/<host>.yaml`. With
+**route A**, drop `--no-root-passwd` instead and set a password at the prompt —
+it is the only way into the console until the secrets are wrapped:
+
+```bash
+sudo nixos-install --flake .#nuc121
+sudo reboot
+```
 
 The host's `system.stateVersion` is set in `hosts/<name>/configuration.nix`
 and records the release it was installed with: `26.05` for `nuc121`, `26.11`
