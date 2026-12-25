@@ -213,8 +213,9 @@ command is in [Decrypt by hand](secrets.md#decrypt-by-hand-from-the-host).
 
 ## 8. Stage, check, install, deploy
 
-A flake copies the git index, not the working tree, so new files are
-invisible until they are staged:
+A flake copies the working tree of tracked files and ignores untracked ones,
+so new files are invisible until they are staged (files that already exist in
+the repo need no `git add`):
 
 ```bash
 git add hosts/nuc123 secrets/nuc123.yaml flake.nix .sops.yaml

@@ -113,25 +113,38 @@ secrets at boot.
        key_groups: [{ age: [*admin, *nuc122] }]
    ```
 
-3. On the workstation, re-wrap the data key, commit and push:
+3. On the workstation, re-wrap the data key:
 
    ```bash
    nix run nixpkgs#sops -- updatekeys secrets/nuc122.yaml
-   git add .sops.yaml secrets/nuc122.yaml
-   git commit -m "Encrypt nuc122's secrets to its host key"
-   git push
    ```
 
    sops prints the recipients it is about to write. Read it: if the new host is
    missing, the rule edit did not match and the board would boot without
    secrets.
 
-4. In the installer, pull and confirm both recipients are in the file:
+4. Get the two changed files into the installer's checkout — `secrets/<host>.yaml`
+   is what `nixos-install` embeds, `.sops.yaml` is only needed to make the edit.
+   Any transfer works; a push is convenient, not required:
 
    ```bash
-   git pull
+   # from the installer, reading the workstation's checkout over SSH
+   scp manoj@<workstation>:~/nuc-nix/secrets/nuc122.yaml secrets/
+   ```
+
+   If the workstation can push to the remote, `git commit` + `git push` there
+   and `git pull` in the installer is the same thing; committing also keeps the
+   change for the next install. Neither is needed to finish this one.
+
+5. Confirm both recipients arrived:
+
+   ```bash
    grep recipient secrets/nuc122.yaml    # admin and the new host
    ```
+
+   If you pushed and the install later fails, main holds a file wrapped for a
+   host key that exists only on that half-installed disk: re-run the install
+   (a new host key means repeating steps 1-4) or keep the key on the USB.
 
 Re-wrapping in the installer instead needs the admin private key carried
 there, pointed at explicitly — sops does not always fall back to
@@ -140,12 +153,13 @@ there, pointed at explicitly — sops does not always fall back to
 decrypt, it stops with `Failed to get the data key required to decrypt the
 SOPS file`.
 
-A flake copies the git index, not the working tree, so the re-encrypted file
-has to be committed (or at least staged) before `nixos-install`, and pulled
-into the installer's checkout: an unstaged change is invisible to it. The
-encrypted file is embedded in the system closure at build time, so doing this
-after the install is too late for the first boot. If you skipped it, the host
-boots with secrets unavailable; derive the key from
+A flake copies the working tree of **tracked** files and ignores untracked
+ones, so a file that is already tracked (these are) can simply be overwritten
+in the installer's checkout — no commit, no stage, no push. A *new* file would
+have to be `git add`ed. Either way it has to be in the installer's checkout
+before `nixos-install`: the encrypted file is embedded in the system closure at
+build time, so doing this after the install is too late for the first boot. If
+you skipped it, the host boots with secrets unavailable; derive the key from
 `/etc/ssh/ssh_host_ed25519_key` over SSH, run `updatekeys`, and deploy — see
 [Host reinstall or new SSH host key](secrets.md#host-reinstall-or-new-ssh-host-key).
 
