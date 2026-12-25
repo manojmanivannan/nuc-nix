@@ -11,7 +11,7 @@
 keys:
   - &admin age1uwyv42uwlpn7jxewa8n3dg9026fcm0p0690sw8wkr9x84hucaecqq86l8v
   - &nuc121 age1075px8upf73zgatr3rxeqa9ym6mzr5tyreuytwu4qufl0mj4f4ysmf55wp
-  - &nuc122 age1c0pspv4uk3l2tvnta20rf4m7wc3ezqy4yz5lvrk8xmwthuxwcg9shsupc9
+  - &nuc122 age1ftpkkvf6p638arj927dhrjdtakymgajjguhvxcjtnx3jdzzy0asqd7wrhv
 
 # One rule per file; the first match wins. A host that is not yet installed
 # cannot be a recipient (its key does not exist), so its file starts admin-only;
