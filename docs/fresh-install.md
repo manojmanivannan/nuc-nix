@@ -90,21 +90,59 @@ Skipping the `mkdir` fails at the end of `ssh-keygen` with
 `Saving key ... failed: No such file or directory`, and skipping the export
 fails the `nix run` with `experimental Nix feature 'nix-command' is disabled`.
 
-Add the printed recipient to the host's entry under `keys:` in `.sops.yaml`
-and to its `creation_rules` rule, then re-encrypt **before** installing:
+### Add the recipient, then re-wrap the data key
 
-```bash
-nix run nixpkgs#sops -- updatekeys secrets/nuc121.yaml
-git add secrets/nuc121.yaml .sops.yaml
-```
+`updatekeys` decrypts the file before it can re-wrap anything, so it has to run
+where a key that already reads the file exists — normally the admin key on the
+workstation, not the installer. And the order matters: `updatekeys` rewrites
+the file's recipients from `.sops.yaml`, so a host that is not in its
+`creation_rules` rule is silently left out and then cannot decrypt its own
+secrets at boot.
 
-`updatekeys` needs a key that can already decrypt the file — normally the
-admin key. The installer does not have it: either point
-`SOPS_AGE_KEY_FILE` at the admin key you carried on the USB, or run
-`updatekeys` on the workstation and pull the result before installing.
+1. Keep the recipient `ssh-to-age` printed.
 
-Stage the re-encrypted file (and `.sops.yaml`) with `git add`: a flake copies
-the git index, so an unstaged change is invisible to `nixos-install`. The
+2. On the workstation, add it to `.sops.yaml` — as `&nuc122` under `keys:` and
+   in that file's own rule (`creation_rules` is first-match-wins, so the rule
+   is per file):
+
+   ```yaml
+   keys:
+     - &nuc122 age1...
+   creation_rules:
+     - path_regex: secrets/nuc122\.yaml$
+       key_groups: [{ age: [*admin, *nuc122] }]
+   ```
+
+3. On the workstation, re-wrap the data key, commit and push:
+
+   ```bash
+   nix run nixpkgs#sops -- updatekeys secrets/nuc122.yaml
+   git add .sops.yaml secrets/nuc122.yaml
+   git commit -m "Encrypt nuc122's secrets to its host key"
+   git push
+   ```
+
+   sops prints the recipients it is about to write. Read it: if the new host is
+   missing, the rule edit did not match and the board would boot without
+   secrets.
+
+4. In the installer, pull and confirm both recipients are in the file:
+
+   ```bash
+   git pull
+   grep recipient secrets/nuc122.yaml    # admin and the new host
+   ```
+
+Re-wrapping in the installer instead needs the admin private key carried
+there, pointed at explicitly — sops does not always fall back to
+`~/.config/sops/age/keys.txt`, so set it, e.g.
+`export SOPS_AGE_KEY_FILE=/run/media/.../keys.txt`. Without a key that can
+decrypt, it stops with `Failed to get the data key required to decrypt the
+SOPS file`.
+
+A flake copies the git index, not the working tree, so the re-encrypted file
+has to be committed (or at least staged) before `nixos-install`, and pulled
+into the installer's checkout: an unstaged change is invisible to it. The
 encrypted file is embedded in the system closure at build time, so doing this
 after the install is too late for the first boot. If you skipped it, the host
 boots with secrets unavailable; derive the key from
