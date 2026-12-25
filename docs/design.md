@@ -74,9 +74,11 @@ host-key change requires re-encrypting that host's file — see
 
 ## WiFi credentials stay out of the store
 
-The static address lives on a NetworkManager profile on the host (`toob-CB70F8`
-on `nuc121`), applied imperatively with `nmcli` or `nmtui`; the command is
-recorded in [Networking and names](networking.md#the-nuc-itself). It survives
+The static address is either set on a NetworkManager profile on the host
+(`toob-CB70F8` on `nuc121`), applied imperatively with `nmcli` or `nmtui`, or
+arrives as a DHCP reservation on the router, with the profile then only pinning
+the resolver; both commands are in
+[Networking and names](networking.md#the-nuc-itself). It survives
 reboots and rebuilds, and the Wi-Fi passphrase never enters the Nix store.
 Each host is still described in one place: `flake.nix` declares its hostname,
 domain, address and gateway, and the profile is expected to match. Only the

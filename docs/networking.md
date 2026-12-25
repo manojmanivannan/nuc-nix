@@ -148,6 +148,11 @@ nmcli con mod toob-CB70F8 \
 nmcli con up toob-CB70F8
 ```
 
+A board whose router reserves its address does not need the manual method at
+all: it takes the reserved lease, and the profile only pins the resolver —
+`ipv4.dns` plus `ipv4.ignore-auto-dns yes`, the other half of
+[step 5 of a fresh install](fresh-install.md#5-first-boot-get-on-the-network).
+
 The profile survives reboots and rebuilds, and Wi-Fi credentials stay out of
 the Nix store. `nmcli` needs a session, so a board with no cable and no working
 console password gets the same settings written straight into
@@ -161,9 +166,11 @@ Re-run the command when the `hosts` entry changes. A wired board can carry its
 address declaratively instead, since there is no passphrase to protect — see
 [Adding a host](adding-a-host.md#5-give-it-a-static-address).
 
-Because the static address skips DHCP, the router's DNS setting never reaches
-these hosts; the profile's `ipv4.dns` is the only place the resolver is set
-(Pi-hole first, router as a fallback).
+With `ipv4.method manual` the router's DNS setting never reaches the host,
+because the address skips DHCP entirely, so the profile's `ipv4.dns` is the only
+place the resolver is set (Pi-hole first, router as a fallback). A board on a
+reserved lease does see the router's DNS, which is why it has to name Pi-hole and
+set `ipv4.ignore-auto-dns yes`.
 
 ## mDNS fallback
 

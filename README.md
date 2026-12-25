@@ -75,9 +75,10 @@ it, because the ordering is the part that bites:
    a machine with no mouse is worse than typing a password at the console.
 3. `nixos-install --flake .#<host>`, reboot.
 4. At the console, log in as `root` and join Wi-Fi with `nmtui` — `ipv4Address`
-   in `flake.nix` is intent, and something on the host has to apply it. Then,
-   from the workstation, wrap the secrets to the key the disk actually has (the
-   `nuc122` anchor shown; substitute the host you are installing):
+   in `flake.nix` is intent, and what delivers it is a DHCP reservation on the
+   router, with the profile pinning Pi-hole as the resolver. Then, from the
+   workstation, wrap the secrets to the key the disk actually has (the `nuc122`
+   anchor shown; substitute the host you are installing):
 
    ```bash
    new=$(ssh nuc122 'sudo cat /etc/ssh/ssh_host_ed25519_key.pub' | nix run nixpkgs#ssh-to-age)
@@ -156,8 +157,9 @@ signature of a stale recipient, not of a broken install.
   the admin key in `.sops.yaml` is what edits either. See
   [Secrets](docs/secrets.md).
 - **Nothing secret goes in the store.** The Wi-Fi passphrase and the address
-  live on a NetworkManager profile on the host's disk, which is also why a
-  newly installed board starts offline.
+  live on a NetworkManager profile on the host's disk — or, for the address, in
+  a DHCP reservation on the router — which is also why a newly installed board
+  starts offline.
 - **Builds happen on the host.** `--build-host` keeps deploys fast and
   independent of the workstation's store.
 - **Docker without sudo is root-equivalent.** On a host that runs a

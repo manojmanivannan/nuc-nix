@@ -123,64 +123,65 @@ The board has booted with no network at all, and this is where it gets one.
 
 Why it is not automatic: `ipv4Address` in `flake.nix` is intent, not
 configuration. The boards reach the LAN over Wi-Fi, whose passphrase must stay
-out of the store, so the address lives on a NetworkManager profile on the
-host, and a fresh install has none. Until one exists, `just deploy` fails with
-`ssh: connect to host 192.168.1.122 port 22: Operation timed out`.
+out of the store, so the address has to come from somewhere else — here a DHCP
+reservation on the router, keyed to the board's Wi-Fi MAC. Until a profile
+exists, `just deploy` fails with `ssh: connect to host 192.168.1.122 port 22:
+Operation timed out`.
 
 Log in at the console as `root` with the password from step 4 — `manoj` has no
 password until the deploy in step 3, so the console will reject it — and run
-`nmtui`:
+`nmtui`: **Activate a connection** → the SSID → the passphrase. That is the
+whole address setup. The reservation hands out `192.168.1.122`, so IPv4 stays
+**Automatic** and nothing on the host repeats the address.
 
-1. **Activate a connection** → pick the SSID → enter the passphrase → back.
-   That connects over DHCP, so it is enough to confirm the radio and the key.
-2. **Edit a connection** → the Wi-Fi entry you just created → IPv4 =
-   **Manual**, then fill in:
-
-   | Field          | Value                          |
-   | -------------- | ------------------------------ |
-   | Addresses      | `192.168.1.122/24`             |
-   | Gateway        | `192.168.1.1`                  |
-   | DNS servers    | `192.168.1.223, 192.168.1.1`   |
-   | Search domain  | `home.arpa`                    |
-
-   Set IPv6 to **Disabled** (or leave it Automatic if the LAN has it). Choose
-   OK, then Quit.
-3. Activate it again so the manual address takes effect: `nmtui` → **Activate
-   a connection** → the profile, or `sudo nmcli con up <profile>`.
-
-`nmcli con show` prints the profile's name. The same settings, scripted:
+The resolver is the one thing DHCP gets wrong: the lease usually carries the
+router's own DNS rather than Pi-hole. Check what the lease gave you before
+changing anything — `cat /etc/resolv.conf`; if `192.168.1.223` is already the
+first nameserver, the router's DHCP is handing it out and this step is done.
+Otherwise set it, and tell NetworkManager to drop the DHCP-supplied list.
+`nmtui` has no field for that on an automatic connection, so use `nmcli`
+(`nmcli con show` prints the profile name):
 
 ```bash
-nmcli con show               # find the profile name
 nmcli con mod <profile> \
-  ipv4.method manual \
-  ipv4.addresses 192.168.1.122/24 \
-  ipv4.gateway 192.168.1.1 \
   ipv4.dns "192.168.1.223 192.168.1.1" \
-  ipv4.dns-search "home.arpa"
+  ipv4.ignore-auto-dns yes
 nmcli con up <profile>
 ```
 
-The profile is what takes effect; `ipv4Address` is only what it has to match
-(see [The NUC itself](networking.md#the-nuc-itself)). It survives reboots and
-rebuilds, so this is a one-time step per board. If a cable is also plugged in,
-the wired link may win the default route — unplug it once the Wi-Fi profile is
-active, or SSH over `nuc122.local` while both are up.
+`ignore-auto-dns` is what makes those two the only resolvers; without it
+NetworkManager keeps the DHCP-supplied servers alongside them, and the order it
+resolves in is not the one you want. The address and gateway still come from the
+lease. The search domain is separate: add `ipv4.dns-search "home.arpa"` if the
+router does not send one, or the short name (`isstracker`, rather than the
+fully qualified `isstracker.home.arpa`) will not resolve.
+
+The profile survives reboots and rebuilds, so this is a one-time step per
+board. If a cable is also plugged in, the wired link may win the default route
+— unplug it once the Wi-Fi profile is active, or SSH over `nuc122.local` while
+both are up.
 
 Check from the workstation before moving on:
 
 ```bash
 ping 192.168.1.122
-ssh manoj@nuc122 'ip -4 addr show wlp58s0'
+ssh manoj@nuc122 'ip -4 addr show wlp58s0'    # the reserved address
+ssh manoj@nuc122 'cat /etc/resolv.conf'       # nameserver 192.168.1.223 first
 ```
+
+The address must be the reserved one. If it is not, the reservation is keyed to
+a different MAC — compare `ip link show wlp58s0` on the board with the entry in
+the router. A board with no reservation carries the address on the profile
+instead, with `ipv4.method manual` and `ipv4.addresses`; the recipe is in
+[The NUC itself](networking.md#the-nuc-itself).
 
 `nuc122.local` (Avahi mDNS) works without Pi-hole or the router if the name
 does not resolve yet.
 
 A rejected password for `manoj` after step 3 has deployed means the secret did
 not decrypt: that is a secrets problem, not a forgotten password. [First
-boot](troubleshooting.md#first-boot) covers both halves — putting this profile
-on the disk from the installer USB, and resetting the password.
+boot](troubleshooting.md#first-boot) covers both halves — putting a profile on
+the disk from the installer USB, and resetting the password.
 
 ## 6. Deploy after the install
 

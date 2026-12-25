@@ -95,14 +95,13 @@ current release (`26.11`); do not change it afterwards. `nuc121` stays on
 
 ## 5. Give it a static address
 
-The address in `flake.nix` is documentation plus intent; something on the
-host has to apply it. Which one depends on how the board reaches the LAN. A
-freshly installed board has no profile at all and so comes up offline, which
-makes this the first thing to do after the reboot — at the console with
-`nmtui`, as in [First boot](fresh-install.md#5-first-boot-get-on-the-network).
+The address in `flake.nix` is documentation plus intent; something has to
+deliver it. A freshly installed board comes up offline, which makes this the
+first thing to do after the reboot — at the console with `nmtui`, as in
+[First boot](fresh-install.md#5-first-boot-get-on-the-network).
 
-**Wi-Fi** — join the network once, find the profile name, then make the
-address manual on it:
+**Wi-Fi, manual address** — join the network once, find the profile name, then
+make the address manual on it:
 
 ```bash
 nmcli con show
@@ -114,6 +113,20 @@ nmcli con mod <profile> \
   ipv4.dns-search "home.arpa"
 nmcli con up <profile>
 ```
+
+**Wi-Fi, DHCP reservation** — if the router binds this MAC to the address, the
+lease delivers it and the profile only has to pin the resolver:
+
+```bash
+nmcli con mod <profile> \
+  ipv4.method auto \
+  ipv4.dns "192.168.1.223 192.168.1.1" \
+  ipv4.ignore-auto-dns yes
+nmcli con up <profile>
+```
+
+The reservation is keyed to the MAC, so it survives a reinstall but not a board
+swap; the manual method above instead carries the address itself.
 
 The passphrase stays in NetworkManager, never in the Nix store — see
 [Design notes](design.md#wifi-credentials-stay-out-of-the-store).
