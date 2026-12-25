@@ -4,13 +4,14 @@ NixOS configuration for the homelab mini PCs, managed as one flake. The
 system is built on the target host and activated over SSH from a workstation;
 the application image comes from GHCR. Two identical Intel NUC7i7BNH boards
 share one set of modules: `nuc121` runs the ISS tracker, and `nuc122` serves a
-sample whoami app. nginx on a host publishes its apps by name on port 80, and
-Pi-hole — on a separate Raspberry Pi — resolves the names.
+sample whoami app and the meal planner. nginx on a host publishes its apps by
+name on port 80, and Pi-hole — on a separate Raspberry Pi — resolves the
+names.
 
-| Host     | Address         | Flake attr | Board           | Boot        | Runs               |
-| -------- | --------------- | ---------- | --------------- | ----------- | ------------------ |
-| `nuc121` | `192.168.1.121` | `.#nuc121` | Intel NUC7i7BNH | legacy BIOS | ISS tracker, nginx |
-| `nuc122` | `192.168.1.122` | `.#nuc122` | Intel NUC7i7BNH | legacy BIOS | nginx, whoami      |
+| Host     | Address         | Flake attr | Board           | Boot        | Runs                        |
+| -------- | --------------- | ---------- | --------------- | ----------- | --------------------------- |
+| `nuc121` | `192.168.1.121` | `.#nuc121` | Intel NUC7i7BNH | legacy BIOS | ISS tracker, nginx          |
+| `nuc122` | `192.168.1.122` | `.#nuc122` | Intel NUC7i7BNH | legacy BIOS | nginx, whoami, meal planner |
 
 - **Identity** — the `hosts` list in `flake.nix` is the one place a machine's
   hostname, domain, static address, gateway and disk device are declared.
@@ -20,8 +21,9 @@ Pi-hole — on a separate Raspberry Pi — resolves the names.
   [The NUC itself](docs/networking.md#the-nuc-itself) and
   [Fresh install](docs/fresh-install.md#5-first-boot-get-on-the-network).
 - **OS** — NixOS 26.11 (Zokor); the flake follows `nixos-26.11`.
-- **Apps** — the ISS tracker at <http://isstracker.home.arpa> and whoami at
-  <http://whoami.home.arpa>; see [Services](docs/services.md).
+- **Apps** — the ISS tracker at <http://isstracker.home.arpa>, whoami at
+  <http://whoami.home.arpa> and the meal planner at
+  <http://mealplanner.home.arpa>; see [Services](docs/services.md).
 - **DNS** — names are `<app>.home.arpa` on every host, so the record is what
   says which machine answers. Pi-hole (`192.168.1.223`) serves them and is not
   managed here; one wildcard covers `nuc121`, and each app elsewhere needs one
@@ -113,6 +115,7 @@ signature of a stale recipient, not of a broken install.
 | `modules/docker.nix`                       | Docker daemon plus `manoj` in the `docker` group, for hosts that run a container |
 | `modules/iss-tracker.nix`                  | iss-tracker service: pulls the published image, runs it, owns its Mapbox secret |
 | `modules/whoami.nix`                       | whoami sample service on nuc122: a tiny echo container behind nginx |
+| `modules/mealplanner.nix`                  | Meal planner on nuc122: SPA, API and PostgreSQL on one Docker network |
 | `modules/reverse-proxy.nix`                | nginx ingress: the `homelab.ingress.apps` table of name → loopback port |
 | `modules/secrets.nix`                      | sops-nix wiring; each host reads `secrets/<name>.yaml`        |
 | `.sops.yaml`                               | Which age keys may decrypt each file under `secrets/`         |
@@ -128,7 +131,7 @@ signature of a stale recipient, not of a broken install.
 | ---------------------------------------------- | ------------------------------------------------------------------- |
 | [Deployment](docs/deployment.md)               | Prerequisites, `just deploy`, verification, updates, rollback      |
 | [Networking and names](docs/networking.md)     | Pi-hole wildcard and per-app records, router/DHCP, nginx ingress   |
-| [Services](docs/services.md)                   | The ISS tracker and whoami: images, secrets, shipping a change      |
+| [Services](docs/services.md)                   | The ISS tracker, whoami and the meal planner: images, secrets, shipping a change |
 | [Secrets](docs/secrets.md)                     | sops-nix, recipients, editing, rotation, host-key changes           |
 | [Remote access](docs/access.md)                | SSH policy, the `manoj` account, access checks, lockout recovery    |
 | [Fresh install](docs/fresh-install.md)         | Disk layout, re-provisioning with disko, host key and secrets, first boot and Wi-Fi |

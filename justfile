@@ -10,15 +10,17 @@
 
 host := "nuc121"
 image := "ghcr.io/manojmanivannan/liveisstracker-streamlit:latest"
+mealplanner_frontend := "ghcr.io/manojmanivannan/ai-meal-planner-frontend:latest"
+mealplanner_backend := "ghcr.io/manojmanivannan/ai-meal-planner-backend:latest"
 
-# Build and activate on the host, then refresh the tracker if it runs one
+# Build and activate on the host, then refresh the app images it runs
 deploy h=host:
     nixos-rebuild switch --flake .#{{h}} --build-host manoj@{{h}} --target-host manoj@{{h}} --elevate=sudo
     {{just_executable()}} refresh {{h}}
 
-# Pull the latest tracker image and restart the container (no rebuild); a host without the tracker is a no-op
+# Pull the newest images and restart the app containers this host runs (no rebuild); a host without them is a no-op
 refresh h=host:
-    ssh manoj@{{h}} 'if systemctl cat docker-iss-tracker.service >/dev/null 2>&1; then docker pull {{image}} && sudo systemctl restart docker-iss-tracker; else echo "no iss-tracker on {{h}}; nothing to refresh"; fi'
+    ssh manoj@{{h}} 'if systemctl cat docker-iss-tracker.service >/dev/null 2>&1; then docker pull {{image}} && sudo systemctl restart docker-iss-tracker; else echo "no iss-tracker on {{h}}; nothing to refresh"; fi; if systemctl cat docker-mealplanner-frontend.service >/dev/null 2>&1; then docker pull {{mealplanner_backend}} && docker pull {{mealplanner_frontend}} && sudo systemctl restart docker-mealplanner-backend docker-mealplanner-frontend; else echo "no mealplanner on {{h}}; nothing to refresh"; fi'
 
 # Evaluate the whole system without building anything
 check h=host:

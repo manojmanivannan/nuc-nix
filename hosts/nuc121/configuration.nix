@@ -33,6 +33,7 @@
   # apps, so each remote name is listed here too — mirroring that app's Pi-hole
   # `dns.hosts` record, and checked against it by tests/access.nix.
   homelab.ingress.directory.whoami = "nuc122";
+  homelab.ingress.directory.mealplanner = "nuc122";
 
   # Static IPv4 (`ipv4Address`/`defaultGateway` in flake.nix) is configured on
   # the NetworkManager Wi-Fi profile `toob-CB70F8`, not here: NetworkManager

@@ -88,6 +88,29 @@ it through nixpkgs.
 Services that read a secret once at start need a restart when it changes; add
 `restartUnits` as `mapbox-token` does.
 
+## Compose a value
+
+Some secrets are read as part of a larger value rather than from a file of
+their own. The meal planner's database password is both `POSTGRES_PASSWORD`
+and a piece of the API's `DATABASE_URL`, so `modules/mealplanner.nix` builds
+one env file with `sops.templates` and `config.sops.placeholder`:
+
+```nix
+sops.templates."mealplanner.env".content = ''
+  POSTGRES_PASSWORD=${config.sops.placeholder."mealplanner-db-password"}
+  DATABASE_URL=postgresql+asyncpg://mealplanner:${config.sops.placeholder."mealplanner-db-password"}@db:5432/mealplanner
+'';
+```
+
+The rendered file lands at `/run/secrets/rendered/mealplanner.env` — take the
+path from the template's `.path` — and the containers read it with
+`environmentFiles`. Do not pass the same values in `environment`: that copies
+them into the world-readable Nix store. `restartUnits` on the template names
+what restarts when the secret changes. A value a database applies only at
+first initialisation cannot be rotated this way — the meal planner's password
+needs an `ALTER USER`, described in
+[Services](services.md#the-database-password).
+
 ## Change the login password
 
 The password is per host too: `manoj-password` lives in each host's own file,

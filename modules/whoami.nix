@@ -15,8 +15,8 @@
 #   reproducible and a switch cannot silently change the running build; bump
 #   the tag deliberately. `pull = "missing"` keeps a normal boot on the cached
 #   image, so a registry outage cannot stop the container from starting. The
-#   first `just deploy nuc122` pulls it; `just refresh` is tracker-only and a
-#   no-op here.
+#   first `just deploy nuc122` pulls it. `just refresh` pulls and restarts the
+#   containers a host runs; whoami's tag is pinned, so it is left alone.
 { ... }:
 
 {

@@ -19,8 +19,8 @@ On the workstation:
 
 On the host, nothing needs preparing: `manoj` is in
 `nix.settings.trusted-users`, which is what lets a non-root user build and
-serve the closure. The GHCR package is public, so no registry credentials are
-needed to pull the container image.
+serve the closure. The GHCR packages are public — the tracker's image and the
+meal planner's two — so no registry credentials are needed to pull them.
 
 ## What `just deploy` does
 
@@ -42,13 +42,13 @@ nixos-rebuild switch \
   --build-host manoj@nuc121 \
   --target-host manoj@nuc121 \
   --elevate=sudo
-ssh manoj@nuc121 \
-  'docker pull ghcr.io/manojmanivannan/liveisstracker-streamlit:latest && sudo systemctl restart docker-iss-tracker'
+just refresh nuc121
 ```
 
 The host name is substituted everywhere above. The final pull-and-restart
-step belongs to the tracker; on a host that runs none, the switch is the
-whole deploy.
+step belongs to the app containers the host runs — the tracker on `nuc121`,
+the meal planner's backend and frontend on `nuc122`, while whoami stays on
+its pinned tag. On a host that runs neither, the switch is the whole deploy.
 
 - `--build-host` copies the flake to the NUC and builds the system there. The
   container image is **not** built here — it comes from GHCR.
@@ -56,8 +56,8 @@ whole deploy.
 - `--elevate=sudo` wraps activation in sudo, which is passwordless for `wheel`
   on these hosts.
 
-On `nuc121`, the final `pull` runs before the restart, so a failed pull leaves
-the previously running container alone. `docker pull` runs without `sudo`
+The final `pull` runs before the restart, so a failed pull leaves the
+previously running container alone. `docker pull` runs without `sudo`
 because `manoj` is in the `docker` group; only the systemd restart still needs
 root. That group is root-equivalent — see
 [Design notes](design.md#docker-without-sudo-means-root-equivalent).
@@ -104,8 +104,8 @@ index, so `git add` (or commit) any new module before evaluating.
 
 ## Verify a deploy
 
-The commands below assume `nuc121`, the host most deploys target; substitute
-the host you deployed.
+The SSH commands below assume `nuc121`, the host most deploys target;
+substitute the host you deployed.
 
 ```bash
 # health
@@ -126,12 +126,19 @@ ssh -o BatchMode=yes manoj@nuc121 true
 
 If that fails, do not close the session you already have.
 
-From the workstation, check `nuc121`'s app path end to end:
+From the workstation, check the app paths end to end:
 
 ```bash
-dig +short isstracker.home.arpa @192.168.1.223   # -> 192.168.1.121
-curl -sI http://isstracker.home.arpa             # -> HTTP/1.1 200
+dig +short isstracker.home.arpa @192.168.1.223    # -> 192.168.1.121
+curl -sI http://isstracker.home.arpa              # -> HTTP/1.1 200
+dig +short mealplanner.home.arpa @192.168.1.223   # -> 192.168.1.122
+curl -s http://mealplanner.home.arpa/api/health   # -> the API's health response
 ```
+
+Read the body rather than relying on `curl -I`: the catch-all page answers
+every unknown name under `home.arpa` with a 200, so a 200 alone can be
+`nuc121`'s page and not the app. `dig` says which host answered, so check
+both.
 
 A host that serves no apps has nothing at port 80 to curl; the health and
 SSH checks above are the whole verification there.

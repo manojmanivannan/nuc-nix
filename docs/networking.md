@@ -47,10 +47,11 @@ Anything served by another host needs its own record, because nothing in the
 name says it lives elsewhere:
 
 ```bash
-# On the Raspberry Pi. dns.hosts is an array of hosts-file lines:
-# "IP HOSTNAME [HOSTNAME ...]".
+# On the Raspberry Pi. dns.hosts is an array of hosts-file lines,
+# "IP HOSTNAME [HOSTNAME ...]", and the setter replaces the whole array,
+# so pass every line:
 sudo pihole-FTL --config dns.hosts \
-  '["192.168.1.122 whoami.home.arpa"]'
+  '["192.168.1.122 whoami.home.arpa mealplanner.home.arpa"]'
 ```
 
 The first name on the line is what reverse lookups for that address answer
@@ -58,12 +59,32 @@ with, so list the host's own name first if that matters to you
 (`"192.168.1.122 nuc122.home.arpa whoami.home.arpa"`); the address lookups work
 for every name on the line either way.
 
-Reading either key back prints it in a TOML-ish form, `[ address=/home.arpa/192.168.1.121 ]`
-or `[ 192.168.1.122 whoami.home.arpa ]`, while the setter takes a JSON array.
-Copy the entries, not the brackets.
+Reading either key back prints it in a TOML-ish form,
+`[ address=/home.arpa/192.168.1.121 ]` or
+`[ 192.168.1.122 whoami.home.arpa mealplanner.home.arpa ]`, while the setter
+takes a JSON array. Copy the entries, not the brackets.
 
 Both keys also exist in Settings → All settings → Misc & DNS and in
 `/etc/pihole/pihole.toml` (`[misc] dnsmasq_lines`, `[dns] hosts`).
+
+These setters are the only privileged step this file asks of the Pi, so it
+carries a narrow sudoers drop-in, installed by hand because the Pi is not in
+the flake:
+
+```
+# /etc/sudoers.d/010_manoj-nopasswd, mode 0440 root:root
+manoj ALL=(root) NOPASSWD: /usr/bin/pihole-FTL, /usr/local/bin/pihole
+```
+
+`ssh manoj@pihole.local 'sudo -n pihole-FTL --config …'` therefore runs with
+no prompt, and `sudo -n pihole reloaddns` — v6's replacement for
+`restartdns` — is covered by the same rule if a change needs the resolver
+reloaded. `systemctl` is deliberately absent, because passwordless
+`systemctl` is passwordless root, so restarting the service still asks. A
+NOPASSWD command also starts no 15-minute timestamp window, so the rule does
+not widen to everything else once it is used. Reinstalling the Pi loses the
+file, since nothing in the flake recreates it; `sudo rm` on it revokes the
+grant.
 
 The trade-offs run in opposite directions:
 
@@ -99,9 +120,10 @@ build if any name is declared twice.
 ### Verify DNS
 
 ```bash
-dig +short isstracker.home.arpa @192.168.1.223   # -> 192.168.1.121 (wildcard)
-dig +short whoami.home.arpa     @192.168.1.223   # -> 192.168.1.122 (named record)
-dig +short anything.home.arpa   @192.168.1.223   # -> 192.168.1.121 (wildcard)
+dig +short isstracker.home.arpa  @192.168.1.223   # -> 192.168.1.121 (wildcard)
+dig +short whoami.home.arpa      @192.168.1.223   # -> 192.168.1.122 (named record)
+dig +short mealplanner.home.arpa @192.168.1.223   # -> 192.168.1.122 (named record)
+dig +short anything.home.arpa    @192.168.1.223   # -> 192.168.1.121 (wildcard)
 ```
 
 If a name for a second host comes back as `192.168.1.121`, its `dns.hosts`

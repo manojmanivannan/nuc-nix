@@ -14,6 +14,8 @@
     ../../modules/disko-legacy-bios.nix
     # A tiny echo container behind nginx; see docs/services.md.
     ../../modules/whoami.nix
+    # The meal planner: SPA, API and PostgreSQL on one Docker network.
+    ../../modules/mealplanner.nix
     # nginx ingress: serves homelab.ingress.apps on port 80.
     ../../modules/reverse-proxy.nix
   ];
@@ -22,6 +24,11 @@
   # that one name here (docs/networking.md). The port matches the loopback port
   # modules/whoami.nix publishes.
   homelab.ingress.apps.whoami = 8080;
+
+  # Served as mealplanner.home.arpa, also one exact Pi-hole record. The port is
+  # the frontend container's loopback publish; it proxies /api and /uploads to
+  # the API container on the same Docker network (modules/mealplanner.nix).
+  homelab.ingress.apps.mealplanner = 3000;
 
   # GRUB owns the whole disk because the machine boots legacy BIOS (no
   # /sys/firmware/efi). The disk itself is declared once in flake.nix and
