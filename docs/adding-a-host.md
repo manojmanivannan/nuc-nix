@@ -183,6 +183,7 @@ to, so `just deploy` on a freshly installed board fails with
 only path where the first boot already has working secrets.
 
 ```bash
+sudo mkdir -p /mnt/etc/ssh     # the fresh root has no /etc yet
 ssh-keygen -t ed25519 -f /mnt/etc/ssh/ssh_host_ed25519_key -N ''
 nix run nixpkgs#ssh-to-age < /mnt/etc/ssh/ssh_host_ed25519_key.pub
 ```
