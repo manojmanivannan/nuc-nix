@@ -96,7 +96,12 @@ current release (`26.11`); do not change it afterwards. `nuc121` stays on
 ## 5. Give it a static address
 
 The address in `flake.nix` is documentation plus intent; something on the
-host has to apply it. Which one depends on how the board reaches the LAN.
+host has to apply it. Which one depends on how the board reaches the LAN. A
+freshly installed board has no profile at all and so comes up offline, which
+makes this the first thing to do after the reboot — at the console with
+`nmtui`, or by writing the profile before that reboot: see
+[First boot](fresh-install.md#6-first-boot-get-on-the-network) and
+[Wi-Fi on the disk](fresh-install.md#4-optional-wi-fi-on-the-disk-before-the-first-boot).
 
 **Wi-Fi** — join the network once, find the profile name, then make the
 address manual on it:

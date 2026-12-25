@@ -13,16 +13,25 @@ Pi-hole — on a separate Raspberry Pi — resolves the names.
 | `nuc122` | `192.168.1.122` | `.#nuc122` | Intel NUC7i7BNH | legacy BIOS | nginx, whoami      |
 
 - **Identity** — the `hosts` list in `flake.nix` is the one place a machine's
-  hostname, domain, ingress domain, static address, gateway and disk device
-  are declared. The address is applied by NetworkManager, not Nix; see
-  [Networking and names](docs/networking.md#the-nuc-itself).
+  hostname, domain, static address, gateway and disk device are declared.
+  `hostname` and `domain` are applied by Nix; the address is not, because the
+  boards reach the LAN over Wi-Fi and the passphrase stays out of the store.
+  That is why a board that has just been installed has no network — see
+  [The NUC itself](docs/networking.md#the-nuc-itself) and
+  [Fresh install](docs/fresh-install.md#6-first-boot-get-on-the-network).
 - **OS** — NixOS 26.11 (Zokor); the flake follows `nixos-26.11`.
 - **Apps** — the ISS tracker at <http://isstracker.home.arpa> and whoami at
   <http://whoami.home.arpa>; see [Services](docs/services.md).
-- **DNS** — `*.home.arpa` is answered by Pi-hole (`192.168.1.223`), which is
-  not managed here. See [Networking and names](docs/networking.md).
-- **Secrets** — encrypted with sops and committed; decrypted at activation.
-  See [Secrets](docs/secrets.md).
+- **DNS** — names are `<app>.home.arpa` on every host, so the record is what
+  says which machine answers. Pi-hole (`192.168.1.223`) serves them and is not
+  managed here; one wildcard covers `nuc121`, and each app elsewhere needs one
+  exact record. See
+  [DNS](docs/networking.md#dns-one-wildcard-plus-one-record-per-app).
+- **Secrets** — encrypted with sops and committed; decrypted at activation,
+  each host with its own key. A reinstalled board generates a new host key, so
+  its file has to be re-wrapped to it — see
+  [Provisioning a board](#provisioning-a-board) and
+  [Secrets](docs/secrets.md).
 
 ## Quick start
 
@@ -33,6 +42,7 @@ git clone https://github.com/manojmanivannan/nuc-nix
 cd nuc-nix
 
 just check nuc121    # evaluate that host's system, build nothing
+just test            # eval-only access checks for every host
 just deploy nuc121   # build and activate on the host, then pull the app image
 curl -sI http://isstracker.home.arpa   # HTTP/1.1 200 (needs the Pi-hole wildcard)
 ```
@@ -48,8 +58,45 @@ verifying a deploy, updating inputs and rolling back, see
 [Deployment](docs/deployment.md). Adding a machine of your own is a checklist
 in [Adding a host](docs/adding-a-host.md).
 
-Provisioning a **blank disk** is a separate, destructive step: see
+Provisioning a **blank disk** is a separate, destructive step that also covers
+the first boot — host key, secrets, Wi-Fi and the first deploy:
 [Fresh install](docs/fresh-install.md).
+
+## Provisioning a board
+
+The full guide is [Fresh install](docs/fresh-install.md); this is the shape of
+it, because the ordering is the part that bites:
+
+1. `git clone` the flake in the installer, then `disko` the target disk — that
+   step is destructive and rewrites the whole device.
+2. Prepare the secrets. Either pre-generate the host key on the target and
+   wrap `secrets/<host>.yaml` to it **before** installing, or skip that and
+   let `nixos-install` ask for a root password. The second path exists because
+   moving a 62-character age recipient to a machine with no mouse is worse
+   than typing a password at the console.
+3. `nixos-install --flake .#<host>`, reboot.
+4. At the console, join Wi-Fi with `nmtui` — `ipv4Address` in `flake.nix` is
+   intent, and something on the host has to apply it. Then, from the
+   workstation, wrap the secrets to the key the disk actually has (the
+   `nuc122` anchor shown; substitute the host you are installing):
+
+   ```bash
+   new=$(ssh nuc122 'sudo cat /etc/ssh/ssh_host_ed25519_key.pub' | nix run nixpkgs#ssh-to-age)
+   sed -i '' -E "s|(&nuc122) age1[a-z0-9]+|\1 $new|" .sops.yaml   # BSD sed on macOS
+   SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt nix run nixpkgs#sops -- updatekeys --yes secrets/nuc122.yaml
+   ```
+
+5. `just deploy <host>`, then `ssh <host> 'sudo passwd -l root'` if step 2 set
+   a root password.
+
+Root SSH is **off** on purpose (`PermitRootLogin = "no"`,
+`AllowUsers = [ "manoj" ]` in `modules/base.nix`): a root password is a console
+bootstrap, never a network login. `manoj` authenticates with the keys in that
+file from the first boot — no password needed — and passwordless sudo is
+already on, so everything after the console step is done from the workstation.
+Until the secrets are wrapped, `manoj` has no password at all
+(`!` in `/etc/shadow`) and `/run/secrets-for-users` does not exist; that is the
+signature of a stale recipient, not of a broken install.
 
 ## Repository layout
 
@@ -70,9 +117,9 @@ Provisioning a **blank disk** is a separate, destructive step: see
 | `modules/reverse-proxy.nix`                | nginx ingress: the `homelab.ingress.apps` table of name → loopback port |
 | `modules/secrets.nix`                      | sops-nix wiring; each host reads `secrets/<name>.yaml`        |
 | `.sops.yaml`                               | Which age keys may decrypt each file under `secrets/`         |
-| `secrets/nuc121.yaml`                      | nuc121's encrypted secrets, safe to commit                    |
-| `secrets/nuc122.yaml`                      | nuc122's secrets; bootstrap copy of nuc121's, re-encrypt to nuc122 before first deploy |
-| `tests/access.nix`                         | Eval-only checks for SSH/user policy and, where present, Docker, the tracker and ingress |
+| `secrets/nuc121.yaml`                      | nuc121's secrets, encrypted to nuc121's host key               |
+| `secrets/nuc122.yaml`                      | nuc122's secrets, encrypted to nuc122's host key               |
+| `tests/access.nix`                         | Eval-only checks: SSH and user policy, the disko script, Docker and ingress where present, and one fleet-wide rule that no app name is declared twice |
 | `justfile`                                 | `deploy`, `refresh`, `check`, `test`, `update`, `secrets`     |
 | `docs/`                                    | The in-depth documents listed below                           |
 
@@ -81,14 +128,14 @@ Provisioning a **blank disk** is a separate, destructive step: see
 | Document                                       | Covers                                                              |
 | ---------------------------------------------- | ------------------------------------------------------------------- |
 | [Deployment](docs/deployment.md)               | Prerequisites, `just deploy`, verification, updates, rollback      |
-| [Networking and names](docs/networking.md)     | Pi-hole wildcard, router/DHCP, nginx ingress, adding an app         |
+| [Networking and names](docs/networking.md)     | Pi-hole wildcard and per-app records, router/DHCP, nginx ingress   |
 | [Services](docs/services.md)                   | The ISS tracker and whoami: images, secrets, shipping a change      |
 | [Secrets](docs/secrets.md)                     | sops-nix, recipients, editing, rotation, host-key changes           |
 | [Remote access](docs/access.md)                | SSH policy, the `manoj` account, access checks, lockout recovery    |
-| [Fresh install](docs/fresh-install.md)         | Disk layout and re-provisioning a NUC with disko                    |
-| [Adding a host](docs/adding-a-host.md)         | Checklist for a new board: identity, secrets, first deploy          |
+| [Fresh install](docs/fresh-install.md)         | Disk layout, re-provisioning with disko, host key and secrets, first boot and Wi-Fi |
+| [Adding a host](docs/adding-a-host.md)         | Checklist for a new board: identity, address, secrets, first deploy |
 | [Operations](docs/operations.md)               | Garbage collection, firmware, SMART, journald                       |
-| [Troubleshooting](docs/troubleshooting.md)     | Symptom → cause and fix                                             |
+| [Troubleshooting](docs/troubleshooting.md)     | Symptom → cause and fix, including a board that boots offline       |
 | [Design notes](docs/design.md)                 | Why the setup looks like this, and what is deliberately absent      |
 
 ## Ground rules
@@ -107,9 +154,12 @@ Provisioning a **blank disk** is a separate, destructive step: see
   `modules/reverse-proxy.nix` is the single ingress point.
 - **Secrets are encrypted at rest.** No plaintext secret is in git or the Nix
   store; values are decrypted at activation by sops-nix. Each host's file is
-  encrypted to that host's own key, so one board cannot read another's.
-  `secrets/nuc122.yaml` is a bootstrap copy until it is re-encrypted to
-  nuc122 — see [Adding a host](docs/adding-a-host.md).
+  encrypted to that host's own key, so one board cannot read another's, and
+  the admin key in `.sops.yaml` is what edits either. See
+  [Secrets](docs/secrets.md).
+- **Nothing secret goes in the store.** The Wi-Fi passphrase and the address
+  live on a NetworkManager profile on the host's disk, which is also why a
+  newly installed board starts offline.
 - **Builds happen on the host.** `--build-host` keeps deploys fast and
   independent of the workstation's store.
 - **Docker without sudo is root-equivalent.** On a host that runs a

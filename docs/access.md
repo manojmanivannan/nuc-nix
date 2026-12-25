@@ -59,6 +59,9 @@ so a misconfigured host fails here before anything is deployed.
 
 Use the console. Boot an older generation if needed; generations built before
 the change still allow password login. Then fix the config and deploy again.
+If no password works at all — a board that has just been installed, whose
+secret did not decrypt — the console is closed too: see
+[First boot](troubleshooting.md#first-boot).
 
 To avoid it in the first place, always test a change from a fresh second
 connection before closing the one you have (shown for `nuc121`; use the host

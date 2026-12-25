@@ -4,6 +4,106 @@ Commands and IPs below use `nuc121` as the example unless another host is
 named; substitute the board you are working on. `nuc121` is the one that runs
 the tracker and nginx today.
 
+## First boot
+
+The board has just been installed and rebooted, and nothing reaches it yet.
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `just deploy nuc122` stops with `ssh: connect to host 192.168.1.122 port 22: Operation timed out` | The board has no address. A fresh install carries no NetworkManager profile unless one was written during the install, and `ipv4Address` in `flake.nix` is not applied by Nix, so it comes up offline. With a cable, `ssh manoj@nuc122.local` works at once over the key; without one, the profile has to go on the disk — see [No cable](#no-cable-put-the-wi-fi-profile-on-the-disk). |
+| The console rejects `manoj`'s password right after a fresh install | The password is written at activation from `secrets/<host>.yaml`. A rejected password means sops-nix did not decrypt that file and the account has no password, so this is not a forgotten password. See [If you cannot log in at all](#if-you-cannot-log-in-at-all). |
+
+### No cable: put the Wi-Fi profile on the disk
+
+NetworkManager keeps connections in `/etc/NetworkManager/system-connections`,
+which is the host's own disk — so a profile written there while the installer
+has the target mounted survives into the installed system and connects on the
+first boot. Nothing needs to be rebuilt, and this also repairs a board that
+was already installed: boot the installer USB, do **not** run disko, and:
+
+```bash
+sudo mount /dev/nvme0n1p1 /mnt
+sudo mkdir -p /mnt/etc/NetworkManager/system-connections
+sudo tee /mnt/etc/NetworkManager/system-connections/home.nmconnection >/dev/null <<'EOF'
+[connection]
+id=home
+type=wifi
+autoconnect=true
+
+[wifi]
+mode=infrastructure
+ssid=<SSID>
+
+[wifi-security]
+key-mgmt=wpa-psk
+psk=<PASSPHRASE>
+
+[ipv4]
+method=manual
+address1=192.168.1.122/24,192.168.1.1
+dns=192.168.1.223;192.168.1.1;
+dns-search=home.arpa;
+EOF
+sudo chown root:root /mnt/etc/NetworkManager/system-connections/home.nmconnection
+sudo chmod 600 /mnt/etc/NetworkManager/system-connections/home.nmconnection
+```
+
+The SSID is case-sensitive and the `chmod 600` is required — NetworkManager
+silently ignores a connection file that `root` does not own exclusively. For a
+WPA3-only network replace `key-mgmt=wpa-psk` with `key-mgmt=sae`. The same
+block is step 4 of [Fresh install](fresh-install.md#4-optional-wi-fi-on-the-disk-before-the-first-boot),
+where it belongs for the next board.
+
+If the password is broken too, set a temporary one in the same session, so a
+wrong SSID does not leave you locked out of the console you would need to
+diagnose it with:
+
+```bash
+sudo nixos-enter --root /mnt
+passwd manoj
+exit
+sudo umount /mnt && sudo reboot
+```
+
+### If you cannot log in at all
+
+SSH is the easy door when it is open: `services.openssh` accepts `manoj`'s
+key, so a board that has an address needs no password at all — that is also
+why the Wi-Fi repair above is enough to get back in on its own.
+
+With no network either, the installer USB gives a root shell with no login —
+`sudo nixos-enter --root /mnt` after mounting, as above. If the USB is not at
+hand, the installed system will do the same: at the GRUB menu press `e` on the
+default entry, append `rw init=/bin/sh` to the `linux` line, Ctrl-X to boot,
+then `passwd manoj` and `reboot -f`.
+
+Either way the password is written to `/etc/shadow` on the installed system,
+so it survives the reboot. Activation only rewrites it from sops when the
+secret decrypts — which is the thing that is broken here — so the temporary
+password stays until secrets are fixed.
+
+Then fix the cause from the workstation, once the board is on the network.
+First see which key the disk actually holds:
+
+```bash
+ssh manoj@nuc122 'sudo cat /etc/ssh/ssh_host_ed25519_key.pub' | nix run nixpkgs#ssh-to-age
+```
+
+If that recipient is the `&nuc122` already in `.sops.yaml`, the installed
+generation was built from a stale file and a deploy is enough. If it differs,
+replace the entry under `keys:` and in the nuc122 `creation_rules` entry, then
+re-wrap and deploy:
+
+```bash
+SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt \
+  nix run nixpkgs#sops -- updatekeys --yes secrets/nuc122.yaml
+just deploy nuc122
+```
+
+`nixos-rebuild --build-host` copies the working tree, so the re-wrapped file
+does not need committing first. See
+[Host reinstall or new SSH host key](secrets.md#host-reinstall-or-new-ssh-host-key).
+
 ## Build and deploy
 
 | Symptom | Cause and fix |
@@ -21,6 +121,8 @@ the tracker and nginx today.
 | `sops-install-secrets: ... failed to decrypt` on a deployed host | That host's key changed or `.sops.yaml` is stale. Re-derive and `sops updatekeys` its file — see [Host reinstall](secrets.md#host-reinstall-or-new-ssh-host-key). |
 | `failed to decrypt` on `nuc122` (or any new host) | Its file is still admin-only: `nuc122.yaml` was bootstrapped before the board had a key. Derive the host recipient, add `&nuc122` under `keys:` **and** to its `creation_rules` entry, then `nix run nixpkgs#sops -- updatekeys secrets/nuc122.yaml` and deploy again. See [Adding a host](secrets.md#adding-a-host) and the [bootstrap ordering](adding-a-host.md#7-fresh-host-secrets-bootstrap). |
 | `sops` reports no matching `creation_rules` for a host's file | `.sops.yaml` has no per-file rule for that host. Add one; the rules are first-match-wins, so a generic `secrets/.*` rule would give every file every recipient. |
+| `systemctl status sops-install-secrets` says the unit does not exist | Not an error. `sops.useSystemdActivation` is off here (neither `systemd.sysusers` nor `services.userborn` is enabled), so secrets are installed by an activation script instead of a unit. Check the result rather than the unit: `ls /run/secrets /run/secrets-for-users`, and the boot journal for `decrypt`. |
+| Only `/run/secrets/age-keys.txt` exists, and the account has no password | The keys were derived from the host key but the file did not decrypt: the host key is not one of its recipients. Re-derive and `sops updatekeys` — see [Host reinstall](secrets.md#host-reinstall-or-new-ssh-host-key). A `!` in the password field of `sudo getent shadow manoj` is the same fact seen from the account's side. |
 
 ## Container image
 

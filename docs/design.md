@@ -4,10 +4,10 @@ Why the setup looks the way it does, and what is deliberately missing.
 
 ## Hosts are data, policy is shared
 
-A machine's identity — its name, hostname, domain, ingress domain, address,
-gateway and disk — is data in the `hosts` list in `flake.nix`, passed to that
-host's configuration as `specialArgs`. The policy every board obeys (the
-`manoj` account, SSH, locales, nix settings, housekeeping) lives in
+A machine's identity — its name, hostname, domain, address, gateway and disk
+— is data in the `hosts` list in `flake.nix`, passed to that host's
+configuration as `specialArgs`. The policy every board obeys (the `manoj`
+account, SSH, locales, nix settings, housekeeping) lives in
 `modules/base.nix`; what the NUC7i7BNH board itself provides lives in
 `modules/nuc7i7bnh.nix`. `hosts/<name>/configuration.nix` is deliberately
 thin: module imports, its boot disk, its `stateVersion` and its services. A
@@ -75,13 +75,19 @@ host-key change requires re-encrypting that host's file — see
 ## WiFi credentials stay out of the store
 
 The static address lives on a NetworkManager profile on the host (`toob-CB70F8`
-on `nuc121`), applied imperatively with `nmcli`; the command is recorded in
-[Networking and names](networking.md#the-nuc-itself). It survives reboots and
-rebuilds, and the Wi-Fi passphrase never enters the Nix store. Each host is
-still described in one place: `flake.nix` declares its hostname, domain,
-ingress domain, address and gateway, and the profile is expected to match.
-Only the passphrase, and the act of applying the manual address to the
-profile, stay outside Nix.
+on `nuc121`), applied imperatively with `nmcli` or `nmtui`; the command is
+recorded in [Networking and names](networking.md#the-nuc-itself). It survives
+reboots and rebuilds, and the Wi-Fi passphrase never enters the Nix store.
+Each host is still described in one place: `flake.nix` declares its hostname,
+domain, address and gateway, and the profile is expected to match. Only the
+passphrase, and the act of applying the manual address to the profile, stay
+outside Nix.
+
+The same profile can be written into `/mnt` before the first boot, which is
+how a board with no cable gets on the network at all — and the only way in
+when the console password did not decrypt either
+([step 4](fresh-install.md#4-optional-wi-fi-on-the-disk-before-the-first-boot),
+[troubleshooting](troubleshooting.md#no-cable-put-the-wi-fi-profile-on-the-disk)).
 
 ## Passwordless sudo
 
