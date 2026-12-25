@@ -11,16 +11,14 @@
 keys:
   - &admin age1uwyv42uwlpn7jxewa8n3dg9026fcm0p0690sw8wkr9x84hucaecqq86l8v
   - &nuc121 age1075px8upf73zgatr3rxeqa9ym6mzr5tyreuytwu4qufl0mj4f4ysmf55wp
-  # Add after first install:
-  #   ssh manoj@nuc122.local 'cat /etc/ssh/ssh_host_ed25519_key.pub' | nix run nixpkgs#ssh-to-age
-  # - &nuc122 age1...
+  - &nuc122 age1c0pspv4uk3l2tvnta20rf4m7wc3ezqy4yz5lvrk8xmwthuxwcg9shsupc9
 
-# One rule per file; the first match wins. nuc122 starts admin-only because
-# its host key does not exist until the board is installed. Once the key is
-# derived, add it to the key list above and add *nuc122 to the nuc122 rule,
-# then re-encrypt with `sops updatekeys secrets/nuc122.yaml`.
+# One rule per file; the first match wins. A host that is not yet installed
+# cannot be a recipient (its key does not exist), so its file starts admin-only;
+# add the derived recipient here before `sops updatekeys`, or the host boots
+# with no secrets.
 creation_rules:
   - path_regex: secrets/nuc121\.yaml$
     key_groups: [{ age: [*admin, *nuc121] }]
   - path_regex: secrets/nuc122\.yaml$
-    key_groups: [{ age: [*admin] }]   # add *nuc122 once the host key exists
+    key_groups: [{ age: [*admin, *nuc122] }]
