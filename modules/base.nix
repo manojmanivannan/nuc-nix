@@ -68,7 +68,14 @@
     # `docker` is granted by the module that enables Docker (the docker CLI is
     # root-equivalent, so it is added next to that decision rather than here).
     extraGroups = [ "networkmanager" "wheel" ];
-    packages = with pkgs; [];
+    # Claude Code, the agentic coding CLI (`claude`). Installed for this account
+    # rather than the system profile. Its `~/.claude` state is deliberately not
+    # managed here: Claude Code rewrites settings.json at runtime (plugin
+    # installs, /config, permission toggles), so a read-only Nix-store symlink
+    # would make those writes fail.
+    packages = with pkgs; [
+      claude-code
+    ];
     # Managed by sops-nix; see modules/secrets.nix.
     hashedPasswordFile = config.sops.secrets."manoj-password".path;
     openssh.authorizedKeys.keys = [
