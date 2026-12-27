@@ -16,7 +16,10 @@
   # disk; each host points boot.loader.grub.device at its own disk.
   boot.loader.grub = {
     enable = true;
-    # Keep the last 10 generations bootable; the default is 100.
-    configurationLimit = 10;
+    # Keep the last 5 generations bootable, matching the retention in nix.gc
+    # (modules/base.nix). A GRUB entry is not a garbage-collector root, so an
+    # entry kept longer than the GC retention would point at a store path that
+    # has already been deleted.
+    configurationLimit = 5;
   };
 }

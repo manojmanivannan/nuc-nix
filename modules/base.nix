@@ -104,11 +104,16 @@
   security.sudo.wheelNeedsPassword = false;
 
   # --- housekeeping -------------------------------------------------------
-  # 232 GB of disk: keep two weeks of store, drop the rest weekly.
+  # Keep the five most recent generations and collect everything older, so the
+  # store is bounded by the last few deploys rather than by age. `+5` means
+  # "delete generations older than the five newest"; the current one is always
+  # kept. Run weekly, and boot.loader.grub.configurationLimit in
+  # modules/nuc7i7bnh.nix is set to the same 5 so the GRUB menu cannot offer an
+  # entry whose store path has already been collected.
   nix.gc = {
     automatic = true;
     dates = "weekly";
-    options = "--delete-older-than 14d";
+    options = "--delete-generations +5";
   };
 
   # Bound the journal so it cannot creep toward the disk limit.

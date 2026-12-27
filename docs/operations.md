@@ -7,9 +7,9 @@ of them when that machine has a reason to differ.
 
 | Setting                               | Where                    | Value                             | Effect                          |
 | ------------------------------------- | ------------------------ | --------------------------------- | ------------------------------- |
-| `nix.gc`                              | `modules/base.nix`       | weekly, `--delete-older-than 14d` | Keeps two weeks of store        |
+| `nix.gc`                              | `modules/base.nix`       | weekly, `--delete-generations +5` | Keeps the 5 newest generations  |
 | `auto-optimise-store`                 | `modules/base.nix`       | on                                | Hard-links identical store files |
-| `boot.loader.grub.configurationLimit` | `modules/nuc7i7bnh.nix`  | 10                                | At most 10 bootable generations |
+| `boot.loader.grub.configurationLimit` | `modules/nuc7i7bnh.nix`  | 5                                 | At most 5 bootable generations  |
 | `services.thermald`                   | `modules/nuc7i7bnh.nix`  | on                                | Kaby Lake thermal management    |
 | `services.fwupd`                      | `modules/nuc7i7bnh.nix`  | on                                | Firmware updates; D-Bus activated |
 | `services.smartd`                     | `modules/nuc7i7bnh.nix`  | on                                | Disk health warnings            |
@@ -17,8 +17,10 @@ of them when that machine has a reason to differ.
 | `security.acme`                       | `modules/tls.nix`        | 90-day leaves, renewed at 30 days | Certificates from the Pi's CA   |
 
 Disk is 232 GB with about 200 GB free on each board, so this is the whole
-retention policy. A generation kept by GRUB is a store root, so GC will not
-remove it.
+retention policy: the five newest generations are kept, and everything older
+is deleted and collected every week. The GRUB limit matches, because a boot
+entry is not a garbage-collector root — leaving more entries than the GC keeps
+would offer old kernels whose store paths have already been removed.
 
 `fwupd` is `inactive` until something calls it — that is normal for a
 D-Bus-activated service. In legacy BIOS mode it warns that UEFI firmware
