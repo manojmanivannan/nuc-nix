@@ -142,4 +142,13 @@
     # Terminal resource monitor, for `ssh -t manoj@<hostname> btop` and the console.
     btop
   ];
+
+  # Vim, for editing files over SSH and at the console. The module installs it
+  # system-wide (so `sudo vim /etc/...` works too) and makes it the default
+  # `$EDITOR`, so `git commit`, `sudo -e`, `visudo` and anything else that
+  # opens an editor use it instead of nano. `defaultEditor` needs `enable`.
+  programs.vim = {
+    enable = true;
+    defaultEditor = true;
+  };
 }
