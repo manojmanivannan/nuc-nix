@@ -1,0 +1,46 @@
+# Verification for the flake. Nothing here builds a NUC's system or touches a
+# machine: deploying stays a manual `just deploy <host>` from the workstation,
+# because it activates on real hardware and pulls app images.
+#
+# Both steps are eval-only, so they need no host, no SSH and no secrets — the
+# sops files are encrypted and ca/root.crt is public, so every input is in the
+# tree. They run on the spindle's NixOS microVM image, which evaluates an
+# x86_64-linux configuration from any host architecture.
+#
+# `nix flake check` evaluates every host in the flake, so a commit that breaks
+# the host you were not working on fails here rather than at the next deploy.
+# It builds nothing (`--no-build`), which is why it also does not catch a
+# package that has gone from nixpkgs; `nixos-rebuild` catches that on the host
+# before it activates anything.
+#
+# `just test` is the payload: tests/access.nix holds the policy NixOS does not
+# enforce itself — Docker's DNAT bypassing the firewall, an app declared on two
+# hosts answering as the wrong machine, a TLS vhost with 443 closed. Those
+# misconfigurations deploy cleanly and only show up as a wrong page, so they
+# are worth failing a push over. See docs/access.md.
+# The spindle requires a branch or tag on every trigger, and `main` is the only
+# branch that deploys; work on a branch is checked when it is proposed against
+# main.
+when:
+  - event: push
+    branch: main
+  - event: pull_request
+    branch: main
+
+engine: microvm
+image: nixos
+
+dependencies:
+  - just
+
+environment:
+  # The image may not enable them by default, and both commands need flakes.
+  NIX_CONFIG: "experimental-features = nix-command flakes"
+
+steps:
+  - name: Evaluate every host
+    command: nix flake check --no-build
+
+  # Shares the store with the step above: files persist inside the microVM.
+  - name: Access checks
+    command: just test
